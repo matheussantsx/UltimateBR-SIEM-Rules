@@ -1,0 +1,43 @@
+// ============================================================
+// [Heartbeat] Indisponibilidade de Servico / Coleta de Logs
+// ============================================================
+//
+// Descricao:
+// Este caso monitora equipamentos categorizados como Alta Severidade: Aplica-se às plataformas que devem enviar logs constantemente, o alerta é gerado após 50 minutos de indisponibilidade de logs.
+//
+// Provider:           Microsoft - Sentinel Heartbeat
+// Severidade:         High
+// MITRE Tactics:      Impact
+// MITRE Techniques:   T1489
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    2 hora(s)
+// Sigma equivalente:  indisponibilidade-de-servico-coleta-de-logs-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ConsultedTime = ago(30d);
+let DescriptionHeartbeat = dynamic("The Active Directory is not sent log to sentinel");
+let DescriptionCitirx = dynamic("The Citrix Netscaler has not sent logs to Sentinel");
+let ListCit = datatable (Computer:string) 
+["<HOSTNAME_INTERNO>"];
+let ListLogCollector = datatable (Computer:string) 
+["<HOSTNAME_INTERNO>","<HOSTNAME_INTERNO>"]; 
+let query1 = ( 
+Heartbeat
+| where TimeGenerated > ConsultedTime
+| where Computer !in~ (ListLogCollector)
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
+| where MinutesWithoutLogs >= 50
+| extend DescriptionHeartbeat
+);
+let query2 = (
+Syslog
+| where TimeGenerated >= ConsultedTime
+| where HostName in (ListCit)
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
+| where MinutesWithoutLogs >= 50
+| extend DescriptionCitirx
+);
+<HOSTNAME_INTERNO> query1,query2

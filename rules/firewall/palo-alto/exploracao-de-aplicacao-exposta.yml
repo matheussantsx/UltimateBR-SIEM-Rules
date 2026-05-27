@@ -1,0 +1,74 @@
+title: "[Palo Alto] Exploracao de Aplicacao Exposta"
+id: 13bca508-5830-4565-a792-cc43b50a1bc5
+status: experimental
+description: |
+  Esse caso de uso tem como objetivo monitorar e detectar potenciais tentativas de exploração de vulnerabilidades em sistemas web, especificamente ataques de SQL Injection, a partir dos logs de segurança de firewalls e servidores Netscaler.
+author: UltimateBR-SIEM-Rules
+date: 2026/01/23
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.execution
+  - attack.discovery
+  - attack.collection
+  - attack.defense_evasion
+  - attack.command_and_control
+  - attack.t1190
+  - attack.t1059
+  - attack.t1071
+  - attack.t1056
+  - attack.t1027
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 30 minuto(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  // Bloco de logs de TRAFFIC que devem ser considerados para exclusão
+  let TrafficExclusions = CommonSecurityLog
+  | where DeviceVendor startswith "Palo"
+  | where Activity == "TRAFFIC"
+  | where Reason has_any ("policy-deny", "tcp-rst-from-client", "tcp-rst-from-server") or DeviceAction has_any ("drop","reset-both","reset-server") or DeviceEventClassID has_any("deny","drop") or DeviceCustomString1 has_any("interzone-default #012", "intrazone-default", "WAN_BLOCK_2222_23 #012", "Block_Geolocation_LAN_DMZ #012", "QUIC_BLOCK #012")
+  | project SourceIP;
+  // Bloco de monitoramento de logs de firewall para detecção de SQL Injection
+  let MonitoramentoFirewalSQL = CommonSecurityLog
+  | where DeviceVendor startswith "Palo"
+  | where Activity == "THREAT"
+  | where RequestURL contains "/../../../" 
+     or RequestClientApplication in ("select", "from", "echo", "print")
+     or RequestClientApplication contains ")))))))"
+     or RequestClientApplication contains "%"
+     or AdditionalExtensions has_any ("select(sleep", "select(0)from", "nslookup")
+     or AdditionalExtensions matches regex @"select\s*\(\s*(sleep|0)\s*\)\s*from"; // Regex para detecção de SQL Injection
+  // Bloco de monitoramento de logs do Netscaler para detecção de SQL Injection
+  let MonitoramentoNetscalerSQL = Syslog
+  | where Computer == "192.168.11.242"
+  | where SyslogMessage contains "/../../../"
+     or SyslogMessage has_any ("etc/passwd", "0x5c", "SELECT+GROUP", "(select(0)from", "select(sleep", "SELECT%")
+      or SyslogMessage matches regex @"select\s*\(\s*(sleep|0)\s*\)\s*from" // Regex para detecção de SQL Injection
+  | extend ExtractedIP = extract(@"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,4})", 1, SyslogMessage)
+  | extend ExtractedURL = extract(@"(\S+\.\S+\.\S+/\S+/.*)", 1, SyslogMessage);
+  // Excluir logs de SQL Injection se o IP também aparecer em TRAFFIC com condições de exclusão
+  let FinalLogs = MonitoramentoFirewalSQL
+  | join kind=anti (TrafficExclusions) on SourceIP //excluir registros de MonitoramentoFirewalSQLTHREAT cujo SourceIP corresponde a registros de TRAFFIC com as exceções
+  | <HOSTNAME_INTERNO> MonitoramentoNetscalerSQL;
+  FinalLogs
+  | project TimeGenerated, Computer, DeviceVendor, Activity, DeviceAction, ApplicationProtocol, DestinationTranslatedAddress, DestinationTranslatedPort, DestinationIP, SourceIP, Reason, RequestURL, RequestClientApplication, RequestContext, RequestMethod, DeviceCustomString1, AdditionalExtensions, MaliciousIP = ExtractedIP,URL_Destino = ExtractedURL, SyslogMessage

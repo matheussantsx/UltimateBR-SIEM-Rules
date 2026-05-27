@@ -1,0 +1,23 @@
+// ============================================================
+// [Heartbeat] Indisponibilidade de Servico / Coleta de Logs
+// ============================================================
+//
+// Descricao:
+// Monitora quando log forwarder esta sem espaco em disco, indicando problema no LogRotate, que causara equipamentos ficar indisponivel. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Sentinel Heartbeat
+// Severidade:         High
+// MITRE Tactics:      Impact
+// MITRE Techniques:   T1489
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  indisponibilidade-de-servico-coleta-de-logs.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+Syslog 
+| where Computer == "<HOSTNAME_INTERNO>"
+| where SyslogMessage contains "No space left on device"
+| project-reorder TimeGenerated, Computer, Facility, SeverityLevel, HostIP, ProcessName, Type, SyslogMessage

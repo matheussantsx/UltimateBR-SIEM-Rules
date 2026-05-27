@@ -1,0 +1,45 @@
+title: "[Palo Alto] Indicio de Phishing por E-mail - Geolocalizacao Anomala"
+id: ed4aed30-85a8-483c-8841-cd2eb9736f0c
+status: experimental
+description: |
+  Regra monitora conexões aceitas de países maliciosos. Gera alerta se houver mais de 5 conexões permitidas em 5 minutos.
+author: UltimateBR-SIEM-Rules
+date: 2025/09/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.reconnaissance
+  - attack.initial_access
+  - attack.t1598
+  - attack.t1566
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 8 hora(s)
+# Janela de dados (queryPeriod / lookup): 8 hora(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  <HOSTNAME_INTERNO> isfuzzy=true
+  (CommonSecurityLog
+      | extend Country=MaliciousIPCountry, Latitude=MaliciousIPLatitude, Longitude=MaliciousIPLongitude, Confidence=ThreatConfidence)
+  | where isnotempty(MaliciousIP) and isnotempty(MaliciousIPCountry) and isnotempty(MaliciousIPLatitude) and isnotempty(MaliciousIPLongitude)
+  | where MaliciousIPCountry != "Brazil"
+  | where DeviceAction == "allow"
+  | summarize Src_Count_Malicious = count() by tostring (SourceIP), bin(TimeGenerated, 5m), MaliciousIPCountry, DestinationIP, DestinationPort, DeviceAction,DeviceProduct, Computer
+  | where Src_Count_Malicious > 40

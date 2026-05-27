@@ -1,0 +1,32 @@
+// ============================================================
+// [Forcepoint SWG] Exfiltracao para Servico Web - IA Generativa
+// ============================================================
+//
+// Descricao:
+// identifica acessos permitidos a ferramentas de IA generativa voltadas para texto e código, monitoradas pelo Forcepoint CSG. O foco está em acessos que não envolvem o Copilot, sugerindo que o objetivo é detectar o uso de outras plataformas de IA que possam representar risco à segurança ou à conformidade da organização.
+//
+// Provider:           Forcepoint - Cloud Security Gateway
+// Severidade:         Low
+// MITRE Tactics:      Exfiltration
+// MITRE Techniques:   T1567
+// Recorrencia (run):  8 hora(s)
+// Janela de dados:    8 hora(s)
+// Sigma equivalente:  exfiltracao-para-servico-web-ia-generativa.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let UserPermitidosIA = _GetWatchlist('<WATCHLIST_USERS_IA_PERMITIDOS_CUSTOMIZAR>') | project SearchKey;
+CommonSecurityLog
+| where DeviceVendor == "Forcepoint CSG"
+| where DeviceAction == "Allowed"
+| extend Category = DeviceCustomString1
+| extend PolicyName = DeviceCustomString3Label
+| extend DestionationIP = DeviceCustomString4
+| extend Departamento = DeviceCustomString3
+| where Category == "Generative AI - Text & Code"
+| where RequestURL !contains "copilot"
+| where SourceUserID !in (UserPermitidosIA)
+| where RequestURL  contains "HTTPS://<URL_APLICACAO_EXTERNA>" and Departamento != "<DEPARTAMENTO>"
+| project TimeGenerated, DeviceVendor, SourceIP, RequestClientApplication, SourceUserID,Departamento,RequestURL, DeviceAction, DestinationIP, Category, PolicyName, Computer

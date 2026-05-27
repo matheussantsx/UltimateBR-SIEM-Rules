@@ -1,0 +1,37 @@
+// ============================================================
+// [AD / Windows] Modificacao de Conta para Persistencia
+// ============================================================
+//
+// Descricao:
+// Detecta machine and user changes from one OU to another OU - based on evento ID after 1 or more dias de creation. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Medium
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1098, T1078
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where EventID == "4720"
+| project-rename Data_Criacao = TimeGenerated
+| join (
+SecurityEvent
+| where EventID == "5139"
+| where TimeGenerated >= ago(1h)
+| extend EvData = parse_xml(EventData)
+| extend Name = extract(@"CN=([^,]+)", 1,EventData)
+| extend EventDetail = EvData.EventData.Data
+| extend OldTargetDeviceOU = EventDetail.[8].["#text"]
+| extend NewTargetDeviceOU = EventDetail.[9].["#text"]
+| extend AdminAccount = EventDetail.[3].["#text"]
+| where NewTargetDeviceOU !contains "Desativados" //RITM1513510
+| project-rename Data_Movimentacao_OU = TimeGenerated
+| project Data_Movimentacao_OU, Name, EventID, Activity, OldTargetDeviceOU, NewTargetDeviceOU, AdminAccount) on $left.DisplayName == $right.Name
+| where startofday(Data_Movimentacao_OU) > startofday(Data_Criacao)
+| project Data_Criacao, Data_Movimentacao_OU,SubjectAccount, AdminAccount, DisplayName, OldTargetDeviceOU, NewTargetDeviceOU, Activity1

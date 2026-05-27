@@ -1,0 +1,49 @@
+title: "[Azure] Uso Suspeito de Conta Valida - Geolocalizacao Anomala"
+id: 22df331d-e41b-47f8-898e-64f69d5bc51b
+status: experimental
+description: |
+  Identifica tentativas de login bem-sucedidas em contas corporativas originadas de fora do Brasil, excluindo IPs previamente autorizados e usuários permitidos.
+author: UltimateBR-SIEM-Rules
+date: 2026/01/23
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 hora(s)
+# Janela de dados (queryPeriod / lookup): 5 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let UserPermitidos = dynamic(["<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>"]); // Lista de usuários permitidos
+  let trusted_br_ips = toscalar(_GetWatchlist('<WATCHLIST_TRUSTED_BR_IPS_CUSTOMIZAR>') | project SearchKey | summarize make_list(tolower(SearchKey)));  // Lista de Ips Br Confiaveis - para exceção
+  let trusted_ext_ips = toscalar(_GetWatchlist('<WATCHLIST_TRUSTED_EXT_IPS_CUSTOMIZAR>') | project SearchKey | summarize make_list(tolower(SearchKey))); // Lista de Ips Externos fora do BR Confiaveis - para exceção
+  SigninLogs
+  | where ResultType == 0 // Somente logins bem-sucedidos
+  | extend Country = tostring(parse_json(LocationDetails).countryOrRegion)
+  | extend State = tostring(parse_json(LocationDetails).state)
+  | extend City = tostring(parse_json(LocationDetails).city)
+  | where Country != "BR" and isnotempty(Country) // Logins fora do Brasil
+  | where not(ipv4_is_in_any_range(tostring(IPAddress), trusted_br_ips)) and not(ipv4_is_in_any_range(tostring(IPAddress), trusted_ext_ips)) // Excluir provedores confiaveis 
+  | where not(isnull(IPAddress))
+  | where UserPrincipalName !in~ (UserPermitidos)
+  | summarize FirstLogin = min(TimeGenerated), LastLogin = max(TimeGenerated) by OperationName, UserPrincipalName, Identity, IPAddress, Country,State,City, ClientAppUsed, UserAgent, RiskState
+  | project-reorder FirstLogin, LastLogin

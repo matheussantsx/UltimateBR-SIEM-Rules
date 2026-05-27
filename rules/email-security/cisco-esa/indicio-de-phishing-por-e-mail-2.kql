@@ -1,0 +1,26 @@
+// ============================================================
+// [Cisco ESA] Indicio de Phishing por E-mail
+// ============================================================
+//
+// Descricao:
+// rule crosses data from "SourceEmail" table with a list de intell threat for potentially dangerous domains.
+//
+// Provider:           Cisco - Email Security Appliance
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1566
+// Recorrencia (run):  5 hora(s)
+// Janela de dados:    5 hora(s)
+// Sigma equivalente:  indicio-de-phishing-por-e-mail-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let watchlist = (_GetWatchlist('<WATCHLIST_DOMAINLIST_CUSTOMIZAR>') | project Domain);
+ CommonSecurityLog
+| where DeviceVendor == "Cisco"
+| where DeviceProduct == "C100V Email Security Virtual Appliance"
+| extend dominiov = trim(@"[^\w]+",tostring(split(SourceUserName,"@",1)))
+//| project dominiov
+| where dominiov in (watchlist)

@@ -1,0 +1,113 @@
+title: "[Palo Alto] Exploracao de Servico Remoto - BITSAdmin"
+id: eea2ff70-4b52-4e72-b43b-e0149568cc90
+status: experimental
+description: |
+  "Detecta possible activities related to Medusa ransomware observed by investigators: https://www.threatdown.com/blog/-anatomy-de-a-medusa-ransomware-attack-threatdown-mdr-team-investigates/" IOCs updated: https://www.cisa.gov/sites/default/files/2025-03/aa25-071a-stopransomware-medusa-ransomware.pdf
+author: UltimateBR-SIEM-Rules
+date: 2026/01/07
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.reconnaissance
+  - attack.lateral_movement
+  - attack.execution
+  - attack.impact
+  - attack.t1083
+  - attack.t1595
+  - attack.t1210
+  - attack.t1021
+  - attack.t1080
+  - attack.t1059
+  - attack.t1486
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  // Retrieve Medusa-specific IOCs from the watchlist
+  let IOCs_medusa = (_GetWatchlist('<WATCHLIST_IOCS_MEDUSA_CUSTOMIZAR>') | project SearchKey = tolower(SearchKey));
+  // Security Events (Windows logs)
+  let SecurityEventsQuery = SecurityEvent
+  | where EventID in (4688, 4689, 4657) // Process creation, exit, or registry modification
+  | where NewProcessName has_any (IOCs_medusa) or Process has_any (IOCs_medusa)
+  | project TimeGenerated, Computer, AccountName, EventID, NewProcessName, Process;
+  // Syslog (Netskope)
+  let SyslogQuery = Syslog
+  | where SyslogMessage has_any (IOCs_medusa)
+  | where SyslogMessage !has "192.168" // Exclui IPs privados
+  | where SyslogMessage !contains "BITSADMIN.exe" or SyslogMessage !contains "/../" // Exclui ruídos conhecidos
+  | project TimeGenerated, HostName, SyslogMessage, ProcessName;
+  // Common Security Log (CrowdStrike, Palo Alto, Cisco, Forcepoint)
+  let CommonSecurityLogQuery = CommonSecurityLog
+  | where not(ipv4_is_private(SourceIP)) and not(ipv4_is_private(DestinationIP)) 
+  | where SourceIP has_any (IOCs_medusa) 
+      or DestinationIP has_any (IOCs_medusa) 
+      or AdditionalExtensions has_any (IOCs_medusa) 
+      or RequestURL has_any (IOCs_medusa) 
+      or SourceHostName has_any (IOCs_medusa)
+  | project TimeGenerated, DeviceName, SourceIP, DestinationIP, RequestURL, AdditionalExtensions, SourceHostName;
+  // Sysmon (Event)
+  let SysmonQuery = Event
+  | where EventID in (1, 3, 11, 13, 22) // Process Create, Network Connect, File Create, Registry Modification, DLL Load
+  | extend ParsedEventData = parse_json(EventData)  // Converte EventData para JSON
+  | extend 
+      SysmonProcess = tostring(ParsedEventData.ProcessName),
+      SysmonCommandLine = tostring(ParsedEventData.CommandLine),
+      SysmonTargetFilename = tostring(ParsedEventData.TargetFilename),
+      SysmonNetworkDestIP = tostring(ParsedEventData.DestinationIp),
+      SysmonNetworkSrcIP = tostring(ParsedEventData.SourceIp),
+      SysmonRegistryKey = tostring(ParsedEventData.TargetObject)
+  | where SysmonProcess has_any (IOCs_medusa)
+      or SysmonCommandLine has_any (IOCs_medusa)
+      or SysmonTargetFilename has_any (IOCs_medusa)
+      or SysmonNetworkDestIP has_any (IOCs_medusa)
+      or SysmonRegistryKey has_any (IOCs_medusa)
+  | project TimeGenerated, Computer, SysmonProcess, SysmonCommandLine, SysmonTargetFilename, SysmonNetworkDestIP, SysmonNetworkSrcIP, SysmonRegistryKey;
+  // Combine all queries
+  let CombinedResults = SecurityEventsQuery
+  | <HOSTNAME_INTERNO> SyslogQuery
+  | <HOSTNAME_INTERNO> CommonSecurityLogQuery
+  | <HOSTNAME_INTERNO> SysmonQuery;  // Adicionando logs do Sysmon
+  // Summarize results by suspicious activity and affected hosts
+  CombinedResults
+  | summarize 
+      Events = count(), 
+      <HOSTNAME_INTERNO> = dcount(coalesce(Computer, HostName, DeviceName)),
+      AffectedEquipment = make_set(coalesce(Computer, HostName, DeviceName)), 
+      AffectedAccounts = make_set(AccountName), 
+      SyslogMessage = make_set(SyslogMessage),
+      URL = make_set(RequestURL),
+      SourceHostName = make_set(SourceHostName),
+      SourceIP = make_set(SourceIP),
+      DestinationIP = make_set(DestinationIP),
+      NewProcessName = make_set(NewProcessName),
+      SysmonProcess = make_set(SysmonProcess),
+      SysmonCommandLine = make_set(SysmonCommandLine),
+      SysmonTargetFilename = make_set(SysmonTargetFilename),
+      SysmonNetworkDestIP = make_set(SysmonNetworkDestIP),
+      SysmonNetworkSrcIP = make_set(SysmonNetworkSrcIP),
+      SysmonRegistryKey = make_set(SysmonRegistryKey),
+      SuspiciousIndicator = make_set(coalesce(NewProcessName, SysmonProcess, SyslogMessage, SourceIP, DestinationIP, RequestURL, AdditionalExtensions, SourceHostName, ProcessName, SysmonCommandLine, SysmonTargetFilename, SysmonNetworkDestIP, SysmonRegistryKey)) 
+      by bin(TimeGenerated, 10m)
+  | where Events > 1  // Destaca hosts com múltiplos eventos suspeitos em uma janela de tempo
+  | project TimeGenerated, <HOSTNAME_INTERNO>, AffectedEquipment, AffectedAccounts, SyslogMessage, URL, SourceHostName, SourceIP, DestinationIP, NewProcessName, SysmonProcess, SysmonCommandLine, SysmonTargetFilename, SysmonNetworkDestIP, SysmonNetworkSrcIP, SysmonRegistryKey, Events, SuspiciousIndicator
+  | sort by Events desc

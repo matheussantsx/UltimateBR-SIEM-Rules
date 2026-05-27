@@ -1,0 +1,46 @@
+// ============================================================
+// [AD / Windows] Atividade Suspeita - Kerberoasting
+// ============================================================
+//
+// Descricao:
+// Identifica solicitações de tickets de serviço Kerberos (EventID 4769) utilizando algoritmos de criptografia RC4-HMAC (0x17) ou AES (0x18), que são comuns em ataques de Kerberoasting. A regra foca em contas de usuário (excluindo contas de máquina) e filtra status suspeitos, indicando possíveis tentativas de obtenção de credenciais para movimentação lateral ou escalonamento de privilégios.
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      CredentialAccess
+// MITRE Techniques:   T1558
+// Recorrencia (run):  30 minuto(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-kerberoasting.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where EventID == "4769" //Windows	4769	A Kerberos service ticket was requested
+| extend EvData = parse_xml(EventData)
+| extend EventDetail = EvData.EventData.Data
+| extend TargetUserName = EventDetail.[0].["#text"] 
+| extend TargetDomainName = EventDetail.[1].["#text"] 
+| extend ServiceName = EventDetail.[2].["#text"] 
+| extend TicketEncryptionType = EventDetail.[5].["#text"] 
+| extend IpAddress = EventDetail.[6].["#text"] 
+| extend SourcePort = EventDetail.[7].["#text"] 
+| extend Status = EventDetail.[8].["#text"] 
+| extend TransmittedServices = EventDetail.[10].["#text"] 
+| where TicketEncryptionType in ("0x17", "0x18")
+| where TargetUserName !contains "$" // hostname accounts is ignored
+| where Status !in ("0x0","0x20","0x1b") 
+| project
+    TimeGenerated,
+    ServiceName,
+    Status,
+    TargetDomainName,
+    TicketEncryptionType,
+    TargetUserName,
+    Computer,
+    IpAddress,
+    SourcePort,
+    EventID,
+    Activity

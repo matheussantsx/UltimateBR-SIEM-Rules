@@ -1,0 +1,42 @@
+title: "[Cisco Router] Mecanismo de Elevacao de Privilegio - Falhas de Logon"
+id: 2aced3e8-e1fb-4884-b882-db58c8030f9b
+status: experimental
+description: |
+  : <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.t1548
+logsource:
+  product: cisco
+  service: ios
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'cisco'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Cisco | Produto: IOS Router
+# --------------------------------------------------------------
+kql: |
+  let threshold = 3;
+  Syslog
+  | where SyslogMessage contains "SEC_LOGIN-4-LOGIN_FAILED"
+  | parse kind=relaxed SyslogMessage with * "SEC_LOGIN-4-LOGIN_FAILED: Login failed [user:" user "] [Source:" ip "] [localport: " port "] [Reason: " reason "] at " timestampfail
+  | project user, ip, port, SyslogMessage, EventTime
+  | summarize EventTimes = make_list(EventTime), PerHourCount = count() by ip, bin(EventTime, 1h), user
+  | where PerHourCount > threshold

@@ -1,0 +1,37 @@
+// ============================================================
+// [AD / Windows] Persistencia via Servico do Sistema
+// ============================================================
+//
+// Descricao:
+// Detecta Processos potencialmente relacionado ao malware WannaCry https://any.run/malware-trends/wannacry/
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Persistence, Impact, CommandAndControl, LateralMovement, Discovery, DefenseEvasion, Execution
+// MITRE Techniques:   T1543, T1486, T1573, T1210, T1083, T1222, T1564, T1490, T1570, T1120, T1090, T1563, T1018, T1489, T1016, T1047
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  persistencia-via-servico-do-sistema.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let suspiciousProcesses = dynamic([
+    @"\tasksche.exe", @"\mssecsvc.exe", @"\taskdl.exe", @"\@wanadecryptor@", @"\taskhsvc.exe",
+    @"\taskse.exe", @"\111.exe", @"\lhdfrgui.exe", @"\diskpart.exe", @"\linuxnew.exe", @"\wannacry.exe",
+    @"\wnry.exe", @"\wcry.exe", @"\@wanadecryptor@.exe", @"\t.wnry", @"\s.wnry", @"\m.wnry", @"\r.wnry",
+    @"\u.wnry", @"\c.wnry", @"\f.wnry"
+]);
+let suspiciousCommands = dynamic([
+    "vssadmin delete shadows", 
+    "bcdedit /set {default} recoveryenabled no", 
+    "wbadmin delete catalog -quiet", 
+    "@please_read_me@.txt"
+]);
+SecurityEvent
+| where EventID == 4688
+| extend NewProcessNameLower = tolower(NewProcessName), CommandLineLower = tolower(CommandLine)
+| where NewProcessNameLower has_any (suspiciousProcesses)
+    or CommandLineLower has_any (suspiciousCommands)
+    or CommandLineLower matches regex ".*icacls .* /grant everyone:f /t /c /q.*"

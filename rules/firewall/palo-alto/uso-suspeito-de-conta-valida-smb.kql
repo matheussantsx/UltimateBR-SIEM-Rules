@@ -1,0 +1,50 @@
+// ============================================================
+// [Palo Alto] Uso Suspeito de Conta Valida - SMB
+// ============================================================
+//
+// Descricao:
+// Identifica possíveis movimentos laterais ou tentativas de exploração via protocolo SMB (porta 445) originadas de endereços IPs internos, correlacionando com eventos de acesso ou modificação em compartilhamentos de rede no Windows. Essa regra busca detectar cenários onde um atacante, após comprometer um host, tenta acessar ou alterar recursos compartilhados, indicando propagação ou execução de ações maliciosas.
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, LateralMovement
+// MITRE Techniques:   T1078, T1021
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    15 minuto(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-smb.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let threshold = 2000;
+let SMBFirewallAttempts =
+CommonSecurityLog
+| where DeviceProduct == "PAN-OS"
+| where DeviceAction !in ('allow', 'alert') and DeviceAction != ""
+| where DestinationPort == "445"
+| where ipv4_is_private(SourceIP)
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), AttemptCount = count()
+    by SourceIP, DeviceAction, DestinationPort, DestinationIP, FirewallRule = DeviceCustomString1
+| where AttemptCount > threshold;
+
+let ShareAccessEvents =
+SecurityEvent
+| where EventID in ("5140", "5142", "5143", "5144", "5145")//modificações em pasta compartilhada : 
+//5140 – A network share object was accessed
+//5142 – A network share object was added
+//5143 – A network share object was modified
+//5144 – A network share object was deleted
+| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), AccessCount = count()
+    by Computer, IpAddress, Account, Activity, ShareName, ShareLocalPath;
+
+SMBFirewallAttempts
+| join kind=inner (
+    ShareAccessEvents
+) on $left.DestinationIP == $right.IpAddress
+| where FirstSeen between (StartTime .. EndTime)
+| project SMB_StartTime = StartTime, SMB_EndTime = EndTime, SMB_AttemptCount = AttemptCount,
+         Share_FirstSeen = FirstSeen, Share_LastSeen = LastSeen, Share_AccessCount = AccessCount,
+         SourceIP, DestinationIP, FirewallRule, Computer, Account, Activity, ShareName, ShareLocalPath
+| order by SMB_StartTime desc
+| where Share_AccessCount > 2000

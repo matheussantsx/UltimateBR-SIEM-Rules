@@ -1,0 +1,35 @@
+// ============================================================
+// [AD / Windows] Tentativa de Dump de Credenciais
+// ============================================================
+//
+// Descricao:
+// Monitora and alerting on AD object replication (detailed auditing de directory service replication events 4928 and 4929). More info about this eventID: https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/evento-4928 https://www.ultimatewindowssecurity.com/securitylog/encyclopedia/evento.aspx?eventID=4928 <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      DefenseEvasion, CredentialAccess
+// MITRE Techniques:   T1207, T1003
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  tentativa-de-dump-de-credenciais.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+//Windows eventIP 4928 An Active Directory replica source naming context was established
+//Windows eventID 4929 An Active Directory replica source naming context was removed
+SecurityEvent
+| where EventID in ("4928","4929")
+| extend EvData = parse_xml(EventData)
+| extend EventDetail = EvData.EventData.Data
+| extend DestinationDRA = EventDetail.[0].["#text"] 
+| extend SourceDRA = EventDetail.[1].["#text"] 
+| extend SourceMACAddr = EventDetail.[2].["#text"] 
+| extend NamingContext = EventDetail.[3].["#text"] 
+| extend Options = EventDetail.[4].["#text"] 
+| extend StatusCode = EventDetail.[5].["#text"] 
+| extend SourceHost1 = tostring(split(SourceDRA,",")[1]) | extend SourceHost = tostring(split(SourceHost1,"CN=")[1])
+//on $left.SourceHost == $right.host
+| where SourceDRA != "-"
+| project TimeGenerated,Computer,Activity,Account, AccountType, EventSourceName, AuthenticationPackageName, IpAddress,IpPort, LogonGuid, LogonType, TargetDomainName, TargetSid

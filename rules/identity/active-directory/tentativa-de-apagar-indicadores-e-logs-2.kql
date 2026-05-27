@@ -1,0 +1,36 @@
+// ============================================================
+// [AD / Windows] Tentativa de Apagar Indicadores e Logs
+// ============================================================
+//
+// Descricao:
+// Este alerta Identifica eventos de limpeza de logs de eventos do Windows, especificamente aqueles com o ID de evento 1102, que indicam que os logs de eventos foram apagados. A regra também coleta informações adicionais, como o nome do computador, a conta envolvida, o período de tempo em que os eventos ocorreram e a contagem total de eventos.
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion
+// MITRE Techniques:   T1070
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    15 minuto(s)
+// Sigma equivalente:  tentativa-de-apagar-indicadores-e-logs-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent 
+| where EventID == 1102 and EventSourceName == "Microsoft-Windows-Eventlog"
+| extend
+    SubjectUserSid = extract('<SubjectUserSid>(.+?)</SubjectUserSid>', 1, EventData),
+    SubjectUserName = extract('<SubjectUserName>(.+?)</SubjectUserName>', 1, EventData),
+    SubjectDomainName = extract('<SubjectDomainName>(.+?)</SubjectDomainName>', 1, EventData),
+    SubjectLogonId = extract('<SubjectLogonId>(.+?)</SubjectLogonId>', 1, EventData)
+| project
+    TimeGenerated,
+    Computer,
+    Activity,
+    SubjectUserName,
+    SubjectDomainName,
+    SubjectUserSid,
+    SubjectLogonId,
+    SourceSystem,
+    SourceComputerId

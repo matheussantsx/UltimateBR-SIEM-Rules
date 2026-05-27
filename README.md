@@ -29,24 +29,30 @@ Aqui o foco é diferente:
 ```
 UltimateBR-SIEM-Rules/
 ├── rules/
-│   ├── windows/              # Sysmon, Security, PowerShell, WMI, Defender
-│   ├── linux/                # auditd, syslog, auth, sudo
-│   ├── network/              # Zeek, firewall, proxy, DNS
-│   ├── cloud/
-│   │   ├── azure/            # AzureAD, Sentinel, M365
-│   │   ├── aws/              # CloudTrail, GuardDuty
-│   │   └── gcp/              # Audit logs
-│   ├── identity/             # AD, Okta, AAD, Kerberos
-│   ├── web/                  # WAF, IIS, nginx, apache
-│   └── edr/                  # CrowdStrike, SentinelOne, Defender for Endpoint
-├── docs/
-│   ├── tuning-guide.md       # Boas práticas de redução de FP
-│   ├── deployment.md         # Como converter e implantar
-│   └── methodology.md        # Critério de aceite de regras
+│   ├── cloud/azure/                    # 7 regras (Azure Activity, Sign-ins)
+│   ├── edr/crowdstrike/                # 3 regras (Falcon)
+│   ├── email-security/cisco-esa/       # 3 regras (Cisco ESA + Threat Intel)
+│   ├── firewall/
+│   │   ├── palo-alto/                  # 20 regras (PAN-OS)
+│   │   ├── cisco-asa/                  # 6 regras (Cisco ASA / FTD)
+│   │   └── fortinet/                   # 2 regras (FortiGate)
+│   ├── identity/active-directory/      # 46 regras (SecurityEvent / Sysmon)
+│   ├── network/
+│   │   ├── cisco-router/               # 1 regra (Cisco IOS)
+│   │   └── citrix-gateway/             # 3 regras (NetScaler / Gateway)
+│   ├── web-gateway/forcepoint/         # 3 regras (Forcepoint CSG)
+│   └── monitoring/heartbeat/           # 6 regras (saúde de coleta de logs)
 ├── tools/
-│   └── convert.ps1           # Wrapper de sigma-cli para batch conversion
-└── CONTRIBUTING.md
+│   └── process_sentinel.py             # Processador: Sentinel export → Sigma + KQL
+└── README.md
 ```
+
+Cada regra esta disponivel em **dois formatos** lado a lado na mesma pasta:
+
+- **`<slug>.yml`** — Regra Sigma com metadados (titulo PT-BR, descricao, tags MITRE, severidade, logsource) e a query KQL embedada em campo `kql`.
+- **`<slug>.kql`** — Query KQL pronta para o Microsoft Sentinel, com cabecalho de comentarios contendo titulo, descricao, severidade, TTPs MITRE, recorrencia sugerida e janela de lookup.
+
+Veja [`rules/README.md`](rules/README.md) para a tabela completa de providers e o detalhamento da anonimizacao aplicada.
 
 ---
 

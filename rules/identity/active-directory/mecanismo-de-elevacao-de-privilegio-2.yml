@@ -1,0 +1,47 @@
+title: "[AD / Windows] Mecanismo de Elevacao de Privilegio"
+id: bd50fc6c-880a-4d2d-a31d-e74c79e1829a
+status: experimental
+description: |
+  Monitora and warning de a possible elevation de UAC Bypass permissions. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.privilege_escalation
+  - attack.t1548
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let tiempo = ago(30m);
+  // Event ID 4657 Windows registry changes 
+  // Event ID 4624 Successful logon
+  // Event ID 4672 special logon
+  SecurityEvent
+  | where TimeGenerated >= tiempo
+  | where EventID in ("4672","4657","4624") 
+  | where AccountType =="User" 
+  | where SubjectUserName != "-"
+  | summarize FristEvent = min(TimeGenerated), LastEvent = max(TimeGenerated), Events = makeset(EventID),DomainServers = makeset(Computer),UserCount = dcount (Account), eventcount = dcount (EventID) by Account, bin(TimeGenerated, 1h),PrivilegeList,Activity,IpAddress
+  | where eventcount > 1

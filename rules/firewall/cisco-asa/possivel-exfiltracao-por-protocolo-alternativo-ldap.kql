@@ -1,0 +1,44 @@
+// ============================================================
+// [Cisco ASA] Possivel Exfiltracao por Protocolo Alternativo - LDAP
+// ============================================================
+//
+// Descricao:
+// Procura por de saida conexoes de rede usando o LDAP protocol to external IPs addresses, onde that IPs address nao teve an LDAP conexao de rede in 14 dias prior to consulta time period. This pode indicar that someone e exploracao de vulnerabilidade como CVE-2021-44228 to disparar conexoes para a malicioso LDAP servidor.
+//
+// Provider:           Cisco - Cisco ASA / FTD
+// Severidade:         High
+// MITRE Tactics:      Exfiltration, LateralMovement
+// MITRE Techniques:   T1048, T1210, T1021
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  possivel-exfiltracao-por-protocolo-alternativo-ldap.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let starttime = todatetime('{{StartTimeISO}}');
+  let endtime = todatetime('{{EndTimeISO}}');
+  let lookback = starttime - 14d;
+  let PreviousLDAPConnections  = (
+  CommonSecurityLog
+  | where DeviceProduct contains "PAN-OS"
+  | where TimeGenerated between(lookback..starttime)
+  // Filter to LDAP connections only
+  | where ApplicationProtocol =~ "ldap"
+  // Check LDAP server is external
+  | extend private =  ipv4_is_private(DestinationIP)
+  | where private == false
+  // Filter out events where network connection was blocked - change this to expand hunt
+  | where DeviceAction has_any ("allow","accept","allowed")
+  | summarize by DestinationIP);
+  CommonSecurityLog
+  | where DeviceProduct contains "PAN-OS"
+  | where TimeGenerated between(starttime..endtime)
+  | where ApplicationProtocol =~ "ldap"
+  | extend private =  ipv4_is_private(DestinationIP)
+  | where private == false
+  | where DestinationIP !in (PreviousLDAPConnections )
+  | where DeviceAction has_any ("allow","accept","allowed")
+  | extend timestamp = TimeGenerated
+  | project-reorder TimeGenerated, SourceIP, DestinationIP, ApplicationProtocol, DestinationPort, SentBytes, ReceivedBytes, DeviceAction

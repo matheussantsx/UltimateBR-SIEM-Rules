@@ -1,0 +1,35 @@
+// ============================================================
+// [Cisco ASA] Exploracao de Aplicacao Exposta
+// ============================================================
+//
+// Descricao:
+// Detecta persistent inbound connections permitidos pelo firewall to port 22 from IPs with negative reputation nos ultimos hour.
+//
+// Provider:           Cisco - Cisco ASA / FTD
+// Severidade:         High
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1190
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  exploracao-de-aplicacao-exposta-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let Tiempo = ago(1h);
+let Tiempo_IoC = 14d;
+//Detect persistent inbound connections allowed by the firewall to port 22 from IPs with negative reputation
+CommonSecurityLog
+| where TimeGenerated >= Tiempo
+| where DeviceVendor == "Cisco"
+| where not(ipv4_is_private(SourceIP)) and SourceIP !in ('0.0.0.0', '127.0.0.1')
+| where DeviceAction !in~ ("Deny","denied","Block","Blocked") and DestinationPort == (22)
+| join kind = inner (
+    workspace('LOG-SENTINEL-PRD-LATAM-<TOKEN_CLIENTE>').ThreatIntelligenceIndicator 
+| where TimeGenerated >= Tiempo_IoC
+| where isnotnull(NetworkIP)
+)
+on $left.SourceIP == $right.NetworkIP
+| extend IPMalicious=SourceIP
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), CantidadEventos = count() by IPMalicious,DeviceProduct,LogSeverity,DeviceAction,DeviceName,CommunicationDirection,DeviceNtDomain,SourcePort,DestinationIP,DestinationPort,Protocol,ApplicationProtocol,Description,Activity,Type1,SourceSystem1,Message

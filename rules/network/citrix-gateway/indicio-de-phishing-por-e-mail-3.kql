@@ -1,0 +1,34 @@
+// ============================================================
+// [Citrix Gateway] Indicio de Phishing por E-mail
+// ============================================================
+//
+// Descricao:
+// Detecta de low reputation Source IPs listed in threat intelligence databases performing requests. Listas de Threat Intelligence utilizadas: https://rules.emergingthreats.net/blockrules/compromised-IPs.txt https://raw.githubusercontent.com/stamparm/ipsum/master/levels/5.txt https://cinsscore.com/list/ci-badguys.txt https://infosec.cert-pa.it/analyze/listip.txt https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt Disable Reason: tabela desatualizada, e uso de theat intelligence (não possui mais)
+//
+// Provider:           Citrix - NetScaler / Gateway
+// Severidade:         Medium
+// MITRE Tactics:      Reconnaissance, InitialAccess
+// MITRE Techniques:   T1590, T1566
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  indicio-de-phishing-por-e-mail-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let threshold = 10;
+let Tiempo = ago(1h);
+let Tiempo_IoC = 14d;
+CitrixNetscalerEvents
+| where TimeGenerated >= Tiempo
+| extend SourceIP = tostring(sourceIP)
+| where not(ipv4_is_private(SourceIP))
+| join kind = inner (
+    workspace('LOG-SENTINEL-PRD-LATAM-<TOKEN_CLIENTE>').ThreatIntelligenceIndicator
+| where TimeGenerated >= Tiempo_IoC
+| where isnotnull(NetworkIP)
+)
+on $left.SourceIP == $right.NetworkIP
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), ConnectionCount = count() by SourceIPMalicious=tostring (sourceIP), tostring (destIP), bin(TimeGenerated, 5m),Source_OSINT=SourceSystem1,Description,ThreatType
+| where ConnectionCount > threshold

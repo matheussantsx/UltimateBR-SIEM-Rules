@@ -1,0 +1,87 @@
+title: "[Palo Alto] Varredura de Servicos de Rede"
+id: b931d388-e3d7-49d5-96fb-419d6deb4ff2
+status: experimental
+description: |
+  Detecta tentativas de exploração de vulnerabilidades persistentes, do mesmo IPs de origem externo, onde a ação do firewall não foi bloqueada.
+author: UltimateBR-SIEM-Rules
+date: 2026/04/09
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.initial_access
+  - attack.reconnaissance
+  - attack.t1046
+  - attack.t1190
+  - attack.t1595
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 10 minuto(s)
+# Janela de dados (queryPeriod / lookup): 10 minuto(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  let ExceptionIP = (_GetWatchlist('<WATCHLIST_EXCECAO_U158_CUSTOMIZAR>')
+  | project SearchKey);
+  
+  let IPsComMaisDeUmaRegra = 
+      CommonSecurityLog
+      | where DeviceVendor startswith "Palo Alto"
+      | where not(DeviceAction has_any ("deny","drop","block-url"))
+      | where DeviceCustomString4 == "WAN"
+      | extend SourceIP = tostring(SourceIP)
+      | where not(ipv4_is_private(SourceIP))
+      | where SourceIP !in (ExceptionIP)
+      | summarize FirewallRules = make_set(DeviceCustomString1) by SourceIP
+      | where (FirewallRules contains "intrazone-default" or FirewallRules contains "interzone-default")
+          and array_length(FirewallRules) > 1
+      | project SourceIP;
+  
+  CommonSecurityLog
+  | where SourceIP !in (ExceptionIP)
+  | where SourceIP in (IPsComMaisDeUmaRegra)
+  | extend SourceIP = tostring(SourceIP)
+  | extend BlockMaliciousIP = strcat(
+      strcat_array(array_slice(split(SourceIP, "."), 0, 2), "."),
+      ".0/24"
+  )
+  | summarize hint.strategy=shuffle
+      FirstEvent = min(TimeGenerated),
+      LastEvent = max(TimeGenerated),
+      DestinationPortList = make_set(DestinationPort),
+      DestinationIPList = make_set(DestinationIP),
+      FirewallRuleList = make_set(DeviceCustomString1),
+      EventCount = count(),
+      MaliciousIP = make_set(SourceIP)
+      by BlockMaliciousIP,
+         DeviceAction,
+         tostring(ApplicationProtocol),
+         Activity,
+         SourceZone = DeviceCustomString4,
+         UrlCategory = DeviceCustomString2
+  | extend 
+      PortCount = array_length(DestinationPortList),
+      IPCount = array_length(DestinationIPList),
+      DurationMinutes = datetime_diff('minute', LastEvent, FirstEvent),
+      MaliciousIPCount = array_length(MaliciousIP),
+      DestinationIPCount = array_length(DestinationIPList)
+  | where PortCount >= 10 or IPCount >= 10
+  | where array_length(FirewallRuleList) > 1
+  | sort by PortCount desc, IPCount desc
+  | project-reorder BlockMaliciousIP,MaliciousIP, DestinationIPList, MaliciousIPCount, DestinationIPCount, DeviceAction, Activity, SourceZone, FirewallRuleList

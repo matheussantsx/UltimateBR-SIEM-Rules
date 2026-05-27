@@ -1,0 +1,41 @@
+title: "[Forcepoint SWG] Atividade Suspeita - Phishing"
+id: 4b0a19a9-7a47-4eae-8a38-0b7d84355f83
+status: experimental
+description: |
+  Esta regra identifca eventos onde a solução Forcepoint CSG detectou um link suspeito embutido em uma solicitação, mas permitiu a ação. Essa regra é útil para monitorar possíveis tentativas de phishing ou outros ataques que utilizam links maliciosos.
+author: UltimateBR-SIEM-Rules
+date: 2025/10/17
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.unknown
+logsource:
+  product: forcepoint
+  service: swg
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'forcepoint'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 15 minuto(s)
+# Janela de dados (queryPeriod / lookup): 15 minuto(s)
+# Severidade original: High
+# Vendor: Forcepoint | Produto: Cloud Security Gateway
+# --------------------------------------------------------------
+kql: |
+  CommonSecurityLog
+  | where DeviceVendor == "Forcepoint CSG"
+  | where DeviceCustomString1  == "Suspicious Embedded Link"
+  | where DeviceAction == "Allowed"
+  | extend Category = DeviceCustomString1
+  | extend Departament = DeviceCustomString3
+  | project TimeGenerated, DeviceVendor, DeviceAction, RequestURL, RequestClientApplication, SourceIP, SourceUserID, Category, Departament

@@ -1,0 +1,63 @@
+title: "[FortiGate] Exfiltracao para Servico Web - Geolocalizacao Anomala"
+id: bc63c7b4-3b5a-4add-bf33-29b9b17db637
+status: experimental
+description: |
+  Identifica aplicações que não foram observadas nos últimos 90 dias, mas que apareceram nas últimas 24 horas. O objetivo é detectar novas aplicações que começaram a ser acessadas recentemente, o que pode indicar mudanças de comportamento ou possíveis riscos.
+author: UltimateBR-SIEM-Rules
+date: 2026/03/04
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.exfiltration
+  - attack.command_and_control
+  - attack.execution
+  - attack.t1567
+  - attack.t1102
+  - attack.t1203
+logsource:
+  product: fortinet
+  service: fortigate
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'fortinet'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Low
+# Vendor: Fortinet | Produto: FortiGate
+# --------------------------------------------------------------
+kql: |
+  let CommonApps = CommonSecurityLog
+      | where TimeGenerated between(ago(14d) .. ago(1d))
+      | where DeviceVendor == "Fortinet" and DeviceEventCategory contains "app-ctrl"
+      | extend FtgApp= extract("FTNTFGTapp=([^;]*)", 1, AdditionalExtensions)
+      | project FtgApp
+      | distinct FtgApp;
+  CommonSecurityLog
+  | where TimeGenerated > ago(1d)
+  | where DeviceVendor == "Fortinet" and DeviceEventCategory contains "app-ctrl"
+  | extend Severity= extract("FTNTFGTapprisk=([^;]*)", 1, AdditionalExtensions)
+  | extend FtgApp= extract("FTNTFGTapp=([^;]*)", 1, AdditionalExtensions)
+  | extend Destino= extract("FTNTFGTdstcountry=([^;]*)", 1, AdditionalExtensions) 
+  | extend PolicyID= extract("FTNTFGTpolicyid=([^;]*)", 1, AdditionalExtensions)    
+  | where isnotempty(DestinationHostName)
+  | where FtgApp !in (CommonApps)
+  | summarize
+      primeira_conexao = min(TimeGenerated),
+      ultima_conexao   = max(TimeGenerated),
+      count_           = count(),
+      make_set(DestinationHostName),
+      make_set(FtgApp)
+      by DestinationIP, SourceIP, DeviceAction, Destination_Country = Destino, DeviceInboundInterface, DeviceOutboundInterface, PolicyID
+  | project-reorder primeira_conexao, ultima_conexao, SourceIP, DeviceAction, DestinationIP, Destination_Country, DeviceInboundInterface, DeviceOutboundInterface, PolicyID, set_DestinationHostName, set_FtgApp, count_

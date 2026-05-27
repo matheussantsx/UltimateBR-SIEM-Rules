@@ -1,0 +1,49 @@
+// ============================================================
+// [Palo Alto] Exploracao de Aplicacao Exposta
+// ============================================================
+//
+// Descricao:
+// Esse caso de uso tem como objetivo monitorar e detectar potenciais tentativas de exploração de vulnerabilidades em sistemas web, especificamente ataques de SQL Injection, a partir dos logs de segurança de firewalls e servidores Netscaler.
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, Execution, Discovery, Collection, DefenseEvasion, CommandAndControl
+// MITRE Techniques:   T1190, T1059, T1071, T1056, T1027
+// Recorrencia (run):  30 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  exploracao-de-aplicacao-exposta.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Bloco de logs de TRAFFIC que devem ser considerados para exclusão
+let TrafficExclusions = CommonSecurityLog
+| where DeviceVendor startswith "Palo"
+| where Activity == "TRAFFIC"
+| where Reason has_any ("policy-deny", "tcp-rst-from-client", "tcp-rst-from-server") or DeviceAction has_any ("drop","reset-both","reset-server") or DeviceEventClassID has_any("deny","drop") or DeviceCustomString1 has_any("interzone-default #012", "intrazone-default", "WAN_BLOCK_2222_23 #012", "Block_Geolocation_LAN_DMZ #012", "QUIC_BLOCK #012")
+| project SourceIP;
+// Bloco de monitoramento de logs de firewall para detecção de SQL Injection
+let MonitoramentoFirewalSQL = CommonSecurityLog
+| where DeviceVendor startswith "Palo"
+| where Activity == "THREAT"
+| where RequestURL contains "/../../../" 
+   or RequestClientApplication in ("select", "from", "echo", "print")
+   or RequestClientApplication contains ")))))))"
+   or RequestClientApplication contains "%"
+   or AdditionalExtensions has_any ("select(sleep", "select(0)from", "nslookup")
+   or AdditionalExtensions matches regex @"select\s*\(\s*(sleep|0)\s*\)\s*from"; // Regex para detecção de SQL Injection
+// Bloco de monitoramento de logs do Netscaler para detecção de SQL Injection
+let MonitoramentoNetscalerSQL = Syslog
+| where Computer == "192.168.11.242"
+| where SyslogMessage contains "/../../../"
+   or SyslogMessage has_any ("etc/passwd", "0x5c", "SELECT+GROUP", "(select(0)from", "select(sleep", "SELECT%")
+    or SyslogMessage matches regex @"select\s*\(\s*(sleep|0)\s*\)\s*from" // Regex para detecção de SQL Injection
+| extend ExtractedIP = extract(@"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,4})", 1, SyslogMessage)
+| extend ExtractedURL = extract(@"(\S+\.\S+\.\S+/\S+/.*)", 1, SyslogMessage);
+// Excluir logs de SQL Injection se o IP também aparecer em TRAFFIC com condições de exclusão
+let FinalLogs = MonitoramentoFirewalSQL
+| join kind=anti (TrafficExclusions) on SourceIP //excluir registros de MonitoramentoFirewalSQLTHREAT cujo SourceIP corresponde a registros de TRAFFIC com as exceções
+| <HOSTNAME_INTERNO> MonitoramentoNetscalerSQL;
+FinalLogs
+| project TimeGenerated, Computer, DeviceVendor, Activity, DeviceAction, ApplicationProtocol, DestinationTranslatedAddress, DestinationTranslatedPort, DestinationIP, SourceIP, Reason, RequestURL, RequestClientApplication, RequestContext, RequestMethod, DeviceCustomString1, AdditionalExtensions, MaliciousIP = ExtractedIP,URL_Destino = ExtractedURL, SyslogMessage

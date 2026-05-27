@@ -1,0 +1,43 @@
+title: "[AD / Windows] Tunelamento de Protocolo - RDP"
+id: 3945c51d-3902-4d00-a592-d14e4c771425
+status: experimental
+description: |
+  If evento id 4624 registers a Logon Type de 10 (RemoteInteractive logins) with a loopback source network (127.0.0.1), you treat this as a suspeito bem-sucedido logon, as it pode indicar an RDP tunnelling attack. More info: https://infrasos.com/what-e-evento-id-4624-an-conta-was-successfully-logged-on/#:~:text=Pro%20Tip%3A%20if%20event%20id,for%20%E2%80%9Csource%20network%E2%80%9D%20information https://cyb3rtus.medium.com/how-to-Detecta-remote-desktop-protocol-tunneling-over-ssh-c7fc74673a3 <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.t1572
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let Tiempo = ago(1h);
+  let loopback = dynamic ([@"127.0.0.1", "::1", "localhost"]);
+  SecurityEvent
+  | where TimeGenerated >= Tiempo
+  | where EventID == "4624"
+  | where LogonType == "10"
+  | where IpAddress has_any (loopback)
+  | project TimeGenerated, TargetUserName, Process, LogonTypeName, IpAddress,Activity, EventID, LogonType

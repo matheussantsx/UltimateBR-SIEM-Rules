@@ -1,0 +1,52 @@
+title: "[Citrix Gateway] Indicio de Phishing por E-mail"
+id: c416223b-aa3f-46d5-a4f7-bbbe3d2c41c2
+status: experimental
+description: |
+  Detecta de low reputation Source IPs listed in threat intelligence databases performing requests. Listas de Threat Intelligence utilizadas: https://rules.emergingthreats.net/blockrules/compromised-IPs.txt https://raw.githubusercontent.com/stamparm/ipsum/master/levels/5.txt https://cinsscore.com/list/ci-badguys.txt https://infosec.cert-pa.it/analyze/listip.txt https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt Disable Reason: tabela desatualizada, e uso de theat intelligence (não possui mais)
+author: UltimateBR-SIEM-Rules
+date: 2025/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.reconnaissance
+  - attack.initial_access
+  - attack.t1590
+  - attack.t1566
+logsource:
+  product: citrix
+  service: netscaler
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'citrix'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Citrix | Produto: NetScaler / Gateway
+# --------------------------------------------------------------
+kql: |
+  let threshold = 10;
+  let Tiempo = ago(1h);
+  let Tiempo_IoC = 14d;
+  CitrixNetscalerEvents
+  | where TimeGenerated >= Tiempo
+  | extend SourceIP = tostring(sourceIP)
+  | where not(ipv4_is_private(SourceIP))
+  | join kind = inner (
+      workspace('LOG-SENTINEL-PRD-LATAM-<TOKEN_CLIENTE>').ThreatIntelligenceIndicator
+  | where TimeGenerated >= Tiempo_IoC
+  | where isnotnull(NetworkIP)
+  )
+  on $left.SourceIP == $right.NetworkIP
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), ConnectionCount = count() by SourceIPMalicious=tostring (sourceIP), tostring (destIP), bin(TimeGenerated, 5m),Source_OSINT=SourceSystem1,Description,ThreatType
+  | where ConnectionCount > threshold

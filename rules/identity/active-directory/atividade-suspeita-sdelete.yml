@@ -1,0 +1,49 @@
+title: "[AD / Windows] Atividade Suspeita - SDelete"
+id: 6daab71d-8a34-43d4-91c5-618e94e6a37b
+status: experimental
+description: |
+  This consulta Procura por delete process being run recursively after being deployed to a host via GPO. Attackers could use this technique to deploy delete to multiple host and delete data on them. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1485
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 12 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688
+  | where Process =~ "svchost.exe"
+  | where CommandLine has "-k GPSvcGroup" or CommandLine has "-s gpsvc"
+  | extend timekey = bin(TimeGenerated, 1m)
+  | project timekey, NewProcessId, Computer
+  | join kind=inner (SecurityEvent
+  | where EventID == 4688
+  | where Process =~ "sdelete.exe" or CommandLine has "sdelete"
+  | where ParentProcessName endswith "svchost.exe"
+  | where CommandLine has_all ("-s", "-r")
+  | extend newProcess = Process
+  | extend timekey = bin(TimeGenerated, 1m)
+  ) on $left.NewProcessId == $right.ProcessId, timekey, Computer

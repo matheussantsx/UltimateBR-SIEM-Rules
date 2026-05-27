@@ -1,0 +1,58 @@
+title: "[Heartbeat] Indisponibilidade de Servico / Coleta de Logs"
+id: c39fba38-7d77-4bf4-aee9-8ff4c06e47dc
+status: experimental
+description: |
+  This schedule Monitora customer daily consumption, set at 100 GB/dias, and generates an Alerta quando it reaches 110% de limit. In addition, it provides a history de when consumption reaches 90% and 100%.
+author: UltimateBR-SIEM-Rules
+date: 2026/01/07
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1489
+logsource:
+  product: azure
+  service: sentinel-heartbeat
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Sentinel Heartbeat
+# --------------------------------------------------------------
+kql: |
+  let daily_limit_gb = 100;  
+  let threshold_90 = daily_limit_gb * 0.90;  
+  let threshold_100 = daily_limit_gb;  
+  let threshold_110 = daily_limit_gb * 1.10;  
+  let start_time = startofday(now());  
+  let end_time = now();  
+  //Captura o consumo a cada 10 minutos e calcula o consumo acumulado corretamente
+  let consumo_acumulado = Usage  
+  | where TimeGenerated between (start_time .. end_time)  
+  | where IsBillable == true  
+  | summarize TotalLogsGB = sum(Quantity) / 1024 by bin(TimeGenerated, 10m)  
+  | order by TimeGenerated asc  
+  | extend ConsumoAcumulado = row_cumsum(TotalLogsGB);  
+  //Captura o primeiro evento que atinge cada limite
+  let alerta_90 = consumo_acumulado | where ConsumoAcumulado >= threshold_90 | top 1 by TimeGenerated asc | extend Alerta = "Consumo 90% atingido!";  
+  let alerta_100 = consumo_acumulado | where ConsumoAcumulado >= threshold_100 | top 1 by TimeGenerated asc | extend Alerta = "Limite diário atingido!";  
+  let alerta_110 = consumo_acumulado | where ConsumoAcumulado >= threshold_110 | top 1 by TimeGenerated asc | extend Alerta = "Consumo 110% ultrapassado!";  
+  // Garante que os alertas apareçam corretamente e na ordem certa
+  alerta_90  
+  | <HOSTNAME_INTERNO> alerta_100  
+  | <HOSTNAME_INTERNO> alerta_110  
+  | project TimeGenerated, ConsumoAcumulado = round(ConsumoAcumulado, 2), Alerta  
+  | order by TimeGenerated asc

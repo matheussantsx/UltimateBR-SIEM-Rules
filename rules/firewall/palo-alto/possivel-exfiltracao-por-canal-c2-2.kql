@@ -1,0 +1,25 @@
+// ============================================================
+// [Palo Alto] Possivel Exfiltracao por Canal C2
+// ============================================================
+//
+// Descricao:
+// check if blocked de saida connections have been submitted to log4j IOC list provided by ‎Microsoft Threat Intelligence Center (MSTIC) nos ultimos hour, this pode indicar a possible compromise from source machine <comentario removido na anonimizacao> Disable Reason: O caso já está sendo mapeado através da regra 'U080', no momento também não possuimos o threatintelligence para confirmar se os IPs ref ao Log4j. Palo alto já detecta o Log4j
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         High
+// MITRE Tactics:      Exfiltration, LateralMovement
+// MITRE Techniques:   T1041, T1210
+// Recorrencia (run):  2 hora(s)
+// Janela de dados:    2 hora(s)
+// Sigma equivalente:  possivel-exfiltracao-por-canal-c2-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let IOCLog4j = (_GetWatchlist('<WATCHLIST_LOG4J_IOC_LIST_CUSTOMIZAR>') | project SearchKey);
+CommonSecurityLog
+| where DeviceVendor startswith "Palo"
+|where DeviceAction has_any ("DROP","reset-both","reset-server","sinkhole","random-drop") or (DeviceAction == "allow" and Reason has_any ("aged-out","tcp-rst-from-client","tcp-rst-from-server","decrypt-error","decrypt-unsupport-param","decrypt-cert-validation","policy-deny","unknown","decrypt-error"))
+|where DestinationIP has_any(IOCLog4j)
+|project TimeGenerated, DeviceProduct, DeviceAction,SourceUserName,SourceHostName, DestinationIP, SourceIP, Firewall = Computer

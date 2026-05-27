@@ -1,0 +1,22 @@
+// ============================================================
+// [AD / Windows] Execucao de Interpretador de Comandos / Script
+// ============================================================
+//
+// Descricao:
+// APT Empire Monkey grupo e conhecido por realizar malicioso activities involving execution de comandos potencialmente perigosos, como using scrobj.dll associados com suspeito log files. <comentario removido na anonimizacao> https://github.com/dusmana/KQL-1/blob/master/KQL_apt_empiremonkey.txt
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Execution, Persistence, Collection, Exfiltration
+// MITRE Techniques:   T1059, T1547, T1048
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent 
+| where EventID == "4688"
+| where (CommandLine endswith "logs.txt scrobj.dll" and (Process contains "cutil.exe"))

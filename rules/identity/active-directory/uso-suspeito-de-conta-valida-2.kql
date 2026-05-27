@@ -1,0 +1,25 @@
+// ============================================================
+// [AD / Windows] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// This rule notifies when user contas unlocked in AD. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1078
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let AdminAccounts = (_GetWatchlist('<WATCHLIST_CONTAS_PRIVILEGIADAS_CUSTOMIZAR>') | project SearchKey);
+SecurityEvent
+| where EventID == "4767"
+| where SubjectUserName !in~ (AdminAccounts) // comparação case-insensitive
+| summarize FirstEvent = min(TimeGenerated), LastEvent = max(TimeGenerated),ListOfUnlockedAccountUsers= makeset(TargetUserName),EventDataList= makeset(EventData), CountEvents = count() by AdministratorAccount = SubjectUserName,Domain = SubjectDomainName,Activity,EventID
+| project-reorder FirstEvent,LastEvent,AdministratorAccount,ListOfUnlockedAccountUsers,Domain,Activity,EventID,CountEvents,EventDataList

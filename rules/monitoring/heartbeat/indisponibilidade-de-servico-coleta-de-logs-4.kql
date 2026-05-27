@@ -1,0 +1,30 @@
+// ============================================================
+// [Heartbeat] Indisponibilidade de Servico / Coleta de Logs
+// ============================================================
+//
+// Descricao:
+// Detecta when log collection equipamentos (Log Forwarders) stops sending logs. alert e generated 50 minutes after failure.
+//
+// Provider:           Microsoft - Sentinel Heartbeat
+// Severidade:         High
+// MITRE Tactics:      Impact
+// MITRE Techniques:   T1489
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    2 dia(s)
+// Sigma equivalente:  indisponibilidade-de-servico-coleta-de-logs-4.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ConsultedTime = ago(30d);
+let DescriptionLogCollector = dynamic("The Log Collector has not sent logs to Sentinel");
+let ListLogCollector = datatable (Computer:string) 
+["<HOSTNAME_INTERNO>", "<HOSTNAME_INTERNO>"];
+//"<HOSTNAME_INTERNO>" Exceção do dia 09/08 - 23:04. Tiago andrade informou que o Richard pediu para deixar travada.  Gabriel
+Heartbeat
+| where TimeGenerated > ConsultedTime
+| where Computer in~ (ListLogCollector)
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
+| where MinutesWithoutLogs >= 50
+| extend DescriptionLogCollector

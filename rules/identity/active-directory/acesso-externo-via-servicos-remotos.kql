@@ -1,0 +1,44 @@
+// ============================================================
+// [AD / Windows] Acesso Externo via Servicos Remotos
+// ============================================================
+//
+// Descricao:
+// Detecta quando um endereço IPs apresenta mais de 20 tentativas de login falhas em várias contas de usuário dentro de um período de 5 minutos, indicando possível ataque de força bruta.
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Persistence, CredentialAccess, PrivilegeEscalation
+// MITRE Techniques:   T1133, T1078, T1110
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  acesso-externo-via-servicos-remotos.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ExceptionListIP = (_GetWatchlist('<WATCHLIST_IP_EXCECAO_P002_CUSTOMIZAR>') | project SearchKey);
+let sessionAttempts = 20;
+SecurityEvent
+| where EventID == 4625
+| where MemberName != "-" and AccountType == "User"
+| where IpAddress !in (ExceptionListIP)
+| summarize Count = count(), TargetUser = makeset(TargetUserName), FirstEvent = min(TimeGenerated), LastEvent = max(TimeGenerated)
+          by bin(TimeGenerated, 5m), IpAddress, WorkstationName, LogonTypeName, SubStatus, Computer
+| where Count > sessionAttempts
+| extend StatusDescription = case(
+    SubStatus == "0xc0000064", "user name does not exist",
+    SubStatus == "0xc000006a", "user name is correct but the password is wrong",
+    SubStatus == "0xc0000234", "user is currently locked out",
+    SubStatus == "0xc0000072", "account is currently disabled",
+    SubStatus == "0xc000006f", "user tried to logon outside allowed hours",
+    SubStatus == "0xc0000070", "workstation restriction or Authentication Policy Silo violation",
+    SubStatus == "0xc0000193", "account expiration",
+    SubStatus == "0xc0000071", "expired password",
+    SubStatus == "0xc0000133", "clock skew between client and DC",
+    SubStatus == "0xc0000224", "user must change password at next logon",
+    SubStatus == "0xc0000225", "possible Windows bug",
+    SubStatus == "0xc000015b", "logon type not granted on this machine",
+    SubStatus == "0x0", "User logon with account locked",
+    "unknown")
+| project IpAddress, WorkstationName, Count, TargetUser, StatusDescription, FirstEvent, LastEvent, Computer

@@ -1,0 +1,57 @@
+title: "[Palo Alto] Varredura de Servicos de Rede - Geolocalizacao Anomala"
+id: 025aedeb-19f0-47e5-a2a5-a018cb4f54d4
+status: experimental
+description: |
+  alerts quando houver persistent tentativas to connect from malicioso sources, onde firewall action was allowed.
+author: UltimateBR-SIEM-Rules
+date: 2025/09/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.discovery
+  - attack.persistence
+  - attack.t1205
+  - attack.t1046
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  let Tiempo_IoC = 14d;
+  let Tiempo = ago(1h);
+  CommonSecurityLog
+  | where DeviceVendor startswith "Palo Alto"
+  | where TimeGenerated >= Tiempo
+  | where Activity has_any ("THREAT","TRAFFIC")
+  | extend SourceIP = tostring(SourceIP)
+  | where not(ipv4_is_private(SourceIP))
+  | where not(DeviceAction has_any ("deny","drop","end"))
+  | where DeviceCustomString1 contains "intrazone"
+  | join kind = inner (
+  ThreatIntelligenceIndicator
+  | where TimeGenerated >= Tiempo_IoC
+  | where isnotnull(NetworkIP)
+  )
+  on $left.SourceIP == $right.NetworkIP
+  | summarize FristEvent = min(TimeGenerated), LastEvent = max(TimeGenerated),DestinationPortList= makeset(DestinationIP), count () by MaliciousSourceIP = SourceIP,Computer,tostring(Type),tostring(DeviceCustomString1),tostring(ApplicationProtocol),tostring(Protocol),tostring(Action),tostring(MaliciousIPCountry),ThreatDescription = DeviceEventClassID,ThreatType,tostring(DestinationIP),SimplifiedDeviceAction
+  | sort by count_
+  | where count_ >= 20

@@ -1,0 +1,48 @@
+// ============================================================
+// [Palo Alto] Comunicacao C2 via Protocolo de Aplicacao
+// ============================================================
+//
+// Descricao:
+// Detecta varredura de portas e exploração de vulnerabilidades de IPs de origem externa (zona WAN) e quando o evento ocorre em regras além da "intrazone-default" e "interzone-default". Playbook <comentario removido na anonimizacao>
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         Informational
+// MITRE Tactics:      CredentialAccess, CommandAndControl, Impact, Reconnaissance
+// MITRE Techniques:   T1040, T1071, T1498, T1595
+// Recorrencia (run):  6 hora(s)
+// Janela de dados:    6 hora(s)
+// Sigma equivalente:  comunicacao-c2-via-protocolo-de-aplicacao-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ExceptionIP = (_GetWatchlist('<WATCHLIST_EXCECAO_U158_CUSTOMIZAR>')
+| project SearchKey);
+// Identificar IPs que têm intrazone-default + outra regra
+let IPsComMaisDeUmaRegra = 
+    CommonSecurityLog
+    | where DeviceVendor startswith "Palo Alto"
+    | where not(DeviceAction has_any ("deny","drop","block-url"))
+    | where DeviceCustomString4 == "WAN"
+    | extend SourceIP = tostring(SourceIP)
+    | where not(ipv4_is_private(SourceIP))
+    | where SourceIP !in (ExceptionIP)
+    | summarize FirewallRules = make_set(DeviceCustomString1) by SourceIP
+    | where FirewallRules contains "intrazone-default" or FirewallRules contains "interzone-default" and array_length(FirewallRules) > 1
+    | project SourceIP;
+CommonSecurityLog
+| where SourceIP !in (ExceptionIP)
+| where SourceIP in (IPsComMaisDeUmaRegra)
+| summarize  hint.strategy=shuffle
+    FirstEvent = min(TimeGenerated),
+    LastEvent = max(TimeGenerated),
+    DestinationPortList = make_set(DestinationPort),
+    DestinationIPList = make_set(DestinationIP),
+    FirewallRuleList = make_set(DeviceCustomString1),
+    EventCount = count() by MaliciousSourceIP = SourceIP,DeviceAction,tostring(ApplicationProtocol),Activity,SourceZone = DeviceCustomString4,UrlCategory = DeviceCustomString2
+| extend 
+    PortCount = array_length(DestinationPortList),IPCount = array_length(DestinationIPList),DurationMinutes = datetime_diff('minute', LastEvent, FirstEvent)
+| where PortCount >= 10 or IPCount >= 10
+| sort by PortCount desc, IPCount desc
+| where array_length(FirewallRuleList) > 1

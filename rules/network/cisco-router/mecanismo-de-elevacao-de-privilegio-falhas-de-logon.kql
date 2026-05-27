@@ -1,0 +1,26 @@
+// ============================================================
+// [Cisco Router] Mecanismo de Elevacao de Privilegio - Falhas de Logon
+// ============================================================
+//
+// Descricao:
+// : <comentario removido na anonimizacao>
+//
+// Provider:           Cisco - IOS Router
+// Severidade:         Medium
+// MITRE Tactics:      PrivilegeEscalation
+// MITRE Techniques:   T1548
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  mecanismo-de-elevacao-de-privilegio-falhas-de-logon.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let threshold = 3;
+Syslog
+| where SyslogMessage contains "SEC_LOGIN-4-LOGIN_FAILED"
+| parse kind=relaxed SyslogMessage with * "SEC_LOGIN-4-LOGIN_FAILED: Login failed [user:" user "] [Source:" ip "] [localport: " port "] [Reason: " reason "] at " timestampfail
+| project user, ip, port, SyslogMessage, EventTime
+| summarize EventTimes = make_list(EventTime), PerHourCount = count() by ip, bin(EventTime, 1h), user
+| where PerHourCount > threshold

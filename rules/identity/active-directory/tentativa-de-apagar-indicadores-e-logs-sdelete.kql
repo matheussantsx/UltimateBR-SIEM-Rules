@@ -1,0 +1,36 @@
+// ============================================================
+// [AD / Windows] Tentativa de Apagar Indicadores e Logs - SDelete
+// ============================================================
+//
+// Descricao:
+// Essa consulta busca pelo processo Sdelete sendo executado de forma recursiva após ser implantado em um host via GPO. Atacantes poderiam usar essa técnica para distribuir o Sdelete em múltiplos hosts e apagar dados nele.
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion, Execution
+// MITRE Techniques:   T1070, T1059
+// Recorrencia (run):  30 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  tentativa-de-apagar-indicadores-e-logs-sdelete.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+  | where EventID == 4688
+  | where Process =~ "svchost.exe"
+  | where CommandLine has "-k GPSvcGroup" or CommandLine has "-s gpsvc"
+  | extend timekey = bin(TimeGenerated, 1m)
+  | project timekey, NewProcessId, Computer
+  | join kind=inner (SecurityEvent
+  | where EventID == 4688
+  | where Process =~ "sdelete.exe" or CommandLine has "sdelete"
+  | where ParentProcessName endswith "svchost.exe"
+  | where CommandLine has_all ("-s", "-r")
+  | extend newProcess = Process
+  | extend timekey = bin(TimeGenerated, 1m)
+  ) on $left.NewProcessId == $right.ProcessId, timekey, Computer
+  | extend HostName = tostring(split(Computer, ".")[0]), DomainIndex = toint(indexof(Computer, '.'))
+  | extend HostNameDomain = iff(DomainIndex != -1, substring(Computer, DomainIndex + 1), Computer)
+  | extend AccountName = tostring(split(TargetAccount, @'\')[1]), AccountNTDomain = tostring(split(TargetAccount, @'\')[0])

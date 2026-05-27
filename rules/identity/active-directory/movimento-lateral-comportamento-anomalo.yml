@@ -1,0 +1,55 @@
+title: "[AD / Windows] Movimento Lateral - Comportamento Anomalo"
+id: 882f5e94-4dcd-431d-b596-1c39e61b307a
+status: experimental
+description: |
+  Detecta attack technique by pass--hash that e used to move laterally within network.
+author: UltimateBR-SIEM-Rules
+date: 2025/08/18
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.lateral_movement
+  - attack.t1550
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 2 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let Tiempo = ago(1d);
+  let search1 = (
+  SecurityEvent
+  | where TimeGenerated >= Tiempo
+  | where EventID in ("4624") 
+  | where LogonProcessName == "NtLmSsp "
+  | where KeyLength == 0
+  | where LogonType == "3"
+  | where IpAddress != "192.168.22.37"
+  );
+  let search2 = (
+  SecurityEvent
+  | where TimeGenerated >= Tiempo
+  | where EventID in ("4624") 
+  | where LogonType == "9"
+  | where LogonProcessName == "seclogo"
+  | where IpAddress != "192.168.22.37"
+  );
+  <HOSTNAME_INTERNO> search1,search2
+  | project TimeGenerated, Account, IpAddress, Activity, AuthenticationPackageName, LogonProcessName,KeyLength ,LogonType, TargetUserName, Computer

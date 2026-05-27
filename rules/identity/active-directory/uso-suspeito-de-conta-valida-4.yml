@@ -1,0 +1,62 @@
+title: "[AD / Windows] Uso Suspeito de Conta Valida"
+id: c61ea9f5-6d53-44f7-ba71-d7759f705fe4
+status: experimental
+description: |
+  This rule notifies when a user e added to following groups considered sensitive by client. groups and Watchlists that contain authorized usuarios listed below. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/10/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.t1078
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let GruposPrivilegiados =dynamic([
+  "Domain Admins",
+  "Enterprise Admins",
+  "Schema Admins",
+  "Administrator",
+  "Administrador",
+  "DnsAdmins",
+  "Service Desk1",
+  "Service Desk",
+  "sdeskadmin",
+  "Adm.redes",
+  "infra.estrutura",
+  "Backup Operator",
+  "Cloneable Domain Controllers",
+  "Account Operators",
+  "Hyper-V Administrators",
+  "Schema Admins",
+  "Server Operators",
+  "seguranca.<TOKEN_CLIENTE>"
+  ]);
+  SecurityEvent
+  | where EventID in ("4756", "4728")
+  | where isnotempty( EventData)
+  | extend MemberName1 = extract(@">((CN|cn)=.*?)\,",1,EventData)
+  | extend MemberName = extract("=([\\D]*)",1,MemberName1)
+  | where TargetUserName in (GruposPrivilegiados)
+  | project TimeGenerated, Computer, SubjectDomainName, Account, SubjectUserName, MemberName, TargetUserName, Activity, EventID, EventData

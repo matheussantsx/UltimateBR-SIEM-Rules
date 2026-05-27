@@ -1,0 +1,41 @@
+// ============================================================
+// [Azure] Mecanismo de Elevacao de Privilegio
+// ============================================================
+//
+// Descricao:
+// Identifica IPs from que usuarios grant access to other usuarios on azure resources and alerts when a previously unseen source IPs address e used.
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         High
+// MITRE Tactics:      DefenseEvasion, Persistence, PrivilegeEscalation
+// MITRE Techniques:   T1548, T1578, T1098
+// Recorrencia (run):  7 dia(s)
+// Janela de dados:    7 dia(s)
+// Sigma equivalente:  mecanismo-de-elevacao-de-privilegio.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let alertOperationThreshold = 5;
+let SignInBehaviour = SigninLogs
+    | where TimeGenerated >= ago(7d)
+    | where  UserPrincipalName !contains "ct.t3" //RITM1775318
+    | summarize LoginCount = count() by Caller = UserPrincipalName, CallerIpAddress = IPAddress;
+AzureActivity
+| where OperationNameValue =~ "microsoft.authorization/roleassignments/write"
+| where TimeGenerated > ago(1h)
+| where Caller !contains "ct.t3" //RITM1775318
+| summarize
+    StartTimeUtc = min(TimeGenerated),
+    EndTimeUtc = max(TimeGenerated),
+    ActivityTimeStamp = make_set(TimeGenerated),
+    ActivityStatusValue = make_set(ActivityStatusValue), 
+    OperationIds = make_set(OperationId),
+    CorrelationId = make_set(CorrelationId),
+    ActivityCountByCallerIPAddress = count()  
+    by ResourceId, CallerIpAddress, Caller, OperationNameValue, Resource, ResourceGroup
+| join kind = leftanti (SignInBehaviour
+    | where LoginCount >= alertOperationThreshold)
+    on CallerIpAddress, Caller
+| join kind=leftouter (SigninLogs) on $left.CallerIpAddress == $right.IPAddress

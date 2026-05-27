@@ -1,0 +1,63 @@
+title: "[AD / Windows] Escalacao de Privilegio - Comportamento Anomalo"
+id: 2cdc1c0b-e8cf-4c9a-bf87-e9f16df08408
+status: experimental
+description: |
+  Replicação do Active Directory por usuários que não são controladores de domínio - Esta consulta detecta possíveis tentativas de contas que não são de computador (não controladores de domínio) de recuperar/sincronizar um objeto do Active Directory utilizando os serviços de replicação de diretório (DRS). Normalmente, um controlador de domínio (conta de computador) executaria essas ações em um ambiente de domínio. Outra regra de detecção pode ser criada para abranger contas de controladores de domínio que realizam essas ações em raras ocasiões. Um usuário de domínio com permissões privilegiadas para usar os serviços de replicação de diretório é um exemplo raro. <comentario removido na anonimizacao> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/18
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.collection
+  - attack.t1484
+  - attack.t1557
+  - attack.t1005
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 8 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let DCServersList = datatable ( Computer:string ) 
+  [
+  "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>","<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>", "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>", "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>", "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>", "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>", "<HOSTNAME_INTERNO>", "<HOSTNAME_INTERNO>"
+  ];
+  SecurityEvent
+  | where Computer !in (DCServersList)
+  | where EventID == 4662 and ObjectServer == 'DS'
+  | where Account !contains "MSOL_86a4081e55e1" and Account !contains "MSOL_b06198296b74"
+  | where AccountType != 'Machine'
+  | where Properties has '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2' //DS-Replication-Get-Changes
+      or Properties has '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2' //DS-Replication-Get-Changes-All
+      or Properties has '89e95b76-444d-4c62-991a-0facbeda640c' //DS-Replication-Get-Changes-In-Filtered-Set
+  | project TimeGenerated, Account, Activity, Properties, SubjectLogonId, Computer
+  | join kind=leftouter
+  (
+  SecurityEvent
+      | where Computer in (DCServersList)
+      | where EventID == 4624 and LogonType == 3
+      | where AccountType != 'Machine'
+      | where Account !contains "MSOL_86a4081e55e1" and Account !contains "MSOL_b06198296b74"
+      | project TargetLogonId, IpAddress
+  )
+  on $left.SubjectLogonId == $right.TargetLogonId
+  | project-reorder TimeGenerated, Computer, Account, IpAddress
+  | extend timestamp = TimeGenerated, AccountCustomEntity = Account, HostCustomEntity = Computer, SourceAddress = IpAddress

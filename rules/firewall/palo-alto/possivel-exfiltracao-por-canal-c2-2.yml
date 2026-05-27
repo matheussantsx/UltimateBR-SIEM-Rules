@@ -1,0 +1,43 @@
+title: "[Palo Alto] Possivel Exfiltracao por Canal C2"
+id: a4e8f36a-5f50-4011-a5f3-6b19aa23c6ae
+status: experimental
+description: |
+  check if blocked de saida connections have been submitted to log4j IOC list provided by ‎Microsoft Threat Intelligence Center (MSTIC) nos ultimos hour, this pode indicar a possible compromise from source machine <comentario removido na anonimizacao> Disable Reason: O caso já está sendo mapeado através da regra 'U080', no momento também não possuimos o threatintelligence para confirmar se os IPs ref ao Log4j. Palo alto já detecta o Log4j
+author: UltimateBR-SIEM-Rules
+date: 2025/09/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.lateral_movement
+  - attack.t1041
+  - attack.t1210
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  let IOCLog4j = (_GetWatchlist('<WATCHLIST_LOG4J_IOC_LIST_CUSTOMIZAR>') | project SearchKey);
+  CommonSecurityLog
+  | where DeviceVendor startswith "Palo"
+  |where DeviceAction has_any ("DROP","reset-both","reset-server","sinkhole","random-drop") or (DeviceAction == "allow" and Reason has_any ("aged-out","tcp-rst-from-client","tcp-rst-from-server","decrypt-error","decrypt-unsupport-param","decrypt-cert-validation","policy-deny","unknown","decrypt-error"))
+  |where DestinationIP has_any(IOCLog4j)
+  |project TimeGenerated, DeviceProduct, DeviceAction,SourceUserName,SourceHostName, DestinationIP, SourceIP, Firewall = Computer

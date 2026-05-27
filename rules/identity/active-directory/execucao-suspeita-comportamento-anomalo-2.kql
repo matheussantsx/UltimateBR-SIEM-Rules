@@ -1,0 +1,36 @@
+// ============================================================
+// [AD / Windows] Execucao Suspeita - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Essa detecção destaca executáveis implantados em hosts por meio das políticas Default Domain ou Default Domain Controller. Essas políticas se aplicam a todos os hosts ou controladores de domínio, e a melhor prática é que elas não sejam usadas para implantação de arquivos
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Execution, LateralMovement
+// MITRE Techniques:   T1072, T1570
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    14 dia(s)
+// Sigma equivalente:  execucao-suspeita-comportamento-anomalo-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let known_processes = (
+  SecurityEvent
+  // If adjusting Query Period or Frequency update these
+  | where TimeGenerated between(ago(14d)..ago(1d))
+  | where EventID == 4688
+  | where NewProcessName has_any ("Policies\\{6AC1786C-016F-11D2-945F-00C04fB984F9}", "Policies\\{31B2F340-016D-11D2-945F-00C04FB984F9}")
+  | summarize by Process);
+  SecurityEvent
+  // If adjusting Query Period or Frequency update these
+  | where TimeGenerated > ago(1d)
+  | where EventID == 4688
+  | where NewProcessName has_any ("Policies\\{6AC1786C-016F-11D2-945F-00C04fB984F9}", "Policies\\{31B2F340-016D-11D2-945F-00C04FB984F9}")
+  | where Process !in (known_processes)
+  // This will likely apply to multiple hosts so summarize these data
+  | summarize FirstSeen=min(TimeGenerated), LastSeen=max(TimeGenerated) by Process, NewProcessName, CommandLine, Computer
+  | extend HostName = tostring(split(Computer, ".")[0]), DomainIndex = toint(indexof(Computer, '.'))
+  | extend HostNameDomain = iff(DomainIndex != -1, substring(Computer, DomainIndex + 1), Computer)

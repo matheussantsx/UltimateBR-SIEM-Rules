@@ -1,0 +1,47 @@
+title: "[AD / Windows] Execucao via Binario Assinado (LOLBin) - Phishing"
+id: f42a4f18-99d7-4fd7-9ca1-f40d4df2333e
+status: experimental
+description: |
+  This consulta Identifica Microsoft-signed Binaries and Scripts that not system initiated. This technique e commonly used in phishing attacks. This consulta Identifica Microsoft-signed Binaries and Scripts that not system initiated. consulta Procura por command line activities matching defined IOCs and e useful for identifying suspeito command line tokens in LolBins or LolScripts, commonly used in phishing attacks. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.defense_evasion
+  - attack.t1218
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let Bin = externaldata(Binary: string) [@"https://raw.githubusercontent.com/sonnyakhere/LOLBAS_to_CSV/main/lolbas.csv"] with (format="csv", ignoreFirstRecord=True);
+  let ioc = dynamic(["http", "ftp"]);
+  SecurityEvent
+  | where EventID == 4688
+  // Looking to exclude system initiated activity
+  | where SubjectUserName !endswith "$"
+  | where SubjectUserName != "SYSTEM"
+  | where ParentProcessName has_any (Bin)
+  // Looking to only include details of those that have command line activities matching 1 or more of the defined IOCs
+  | where CommandLine has_any (ioc)
+  | project TimeGenerated, SubjectMachineName, SubjectUserName, ParentProcessName, Process, CommandLine

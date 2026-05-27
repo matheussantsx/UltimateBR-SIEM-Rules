@@ -1,0 +1,42 @@
+title: "[AD / Windows] Execucao de Interpretador de Comandos / Script - PowerShell"
+id: 694b4cd6-b866-4cdf-add0-ca9dba1f88a0
+status: experimental
+description: |
+  Detecta ofuscado Powershell via compressao OBFUSCATION. Referencias: https://github.com/Neo23x0/sigma/issues/1009 <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.defense_evasion
+  - attack.t1059
+  - attack.t1027
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let Tiempo = ago(2h);
+  SecurityEvent
+  | where TimeGenerated >= Tiempo
+  | where EventID == "4697"
+  | where (ServiceFileName has_all ("new-object","text.encoding]::ascii","readtoend") or ServiceFileName has_any ("system.io.compression.deflatestream","system.io.streamreader"))

@@ -1,0 +1,27 @@
+// ============================================================
+// [Heartbeat] Indisponibilidade de Servico / Coleta de Logs
+// ============================================================
+//
+// Descricao:
+// This rule Monitora customer daily consumption, set at 100 GB/dias, and alerts when it reaches 90%.
+//
+// Provider:           Microsoft - Sentinel Heartbeat
+// Severidade:         High
+// MITRE Tactics:      Impact
+// MITRE Techniques:   T1489
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  indisponibilidade-de-servico-coleta-de-logs-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let daily_limit_gb = 100; // Limite diário em GB
+let threshold_gb = daily_limit_gb * 0.9; // 90% do limite diário em GB
+Usage
+| where TimeGenerated >= startofday(now()) // Filtra o período desde o início do dia
+| summarize startime=min(TimeGenerated), EndTime=max(TimeGenerated),TotalLogsConsumedGB = sum(Quantity) / 1024 // Converte em GB e agrupa por tabela
+| where TotalLogsConsumedGB >= threshold_gb
+| order by TotalLogsConsumedGB desc // Ordena por consumo em ordem decrescente
+| project startime, EndTime, TotalLogsConsumedGB, Limit_Diario = daily_limit_gb, threshold_gb

@@ -1,0 +1,40 @@
+// ============================================================
+// [Cisco ASA] Execucao de Interpretador de Comandos / Script - SMB
+// ============================================================
+//
+// Descricao:
+// Descrição: Tentativas de requisições SMB a partir de endereços privados para endereços IPs publicos que foram listados em bases de threat intelligence como suspeitos no periodo de 1 hora.
+//
+// Provider:           Cisco - Cisco ASA / FTD
+// Severidade:         High
+// MITRE Tactics:      Reconnaissance, Execution, LateralMovement
+// MITRE Techniques:   T1595, T1059, T1210
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script-smb-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+//Regra de detecção de tentativas de requisições SMB a partir de endereços privados para endereços Publicos listados em bases de threat intelligence.
+let Tiempo_IoC = 14d;
+let private_ranges = datatable (ip_range: string) ['192.168.0.0/16', '172.16.0.0/12', '10.0.0.0/8'];
+let lookup = toscalar(private_ranges| summarize l=make_list(ip_range));
+CommonSecurityLog
+| where TimeGenerated > ago(1h)
+| where DeviceProduct == "Firepower"
+| where DeviceAction has_any ('Block', 'Blocked', 'block-url', 'DENY') 
+| where DestinationPort == "445"
+| mv-apply l=lookup to typeof(string) on
+(
+  where ipv4_is_match (SourceIP, l)
+)
+| join kind=inner ( 
+        ThreatIntelligenceIndicator
+       | where TimeGenerated > Tiempo_IoC
+       |where NetworkIP !~ ""
+        )
+    on $left.DestinationIP == $right.NetworkIP
+| extend IPMalicious=DestinationIP
+| project TimeGenerated, DeviceProduct ,SourceIP, SourceUserName, RequestClientApplication, IPMalicious, DestinationPort, DeviceAction, Activity

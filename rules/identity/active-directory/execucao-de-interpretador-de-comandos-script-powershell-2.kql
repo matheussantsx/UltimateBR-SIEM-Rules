@@ -1,0 +1,23 @@
+// ============================================================
+// [AD / Windows] Execucao de Interpretador de Comandos / Script - PowerShell
+// ============================================================
+//
+// Descricao:
+// Este caso de uso tem como objetivo detectar atividades maliciosas relacionadas ao APT BabyShark, uma ameaça avançada persistente conhecida por comprometer redes através de comandos executados no ambiente Windows. A detecção é baseada na monitoração de eventos do Windows, como consultas ao registro, execuções de comandos via powershell.exe e cmd.exe, e atividades de rede suspeitas envolvendo processos que podem indicar movimentação lateral ou comunicação com servidores de controle (C2). <comentario removido na anonimizacao> https://github.com/microsoft/Microsoft-365-Defender-Hunting-consulta/blob/master/Campaigns/APT%20Baby%20Shark.txt
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Execution, Discovery, DefenseEvasion, Persistence, CommandAndControl, CredentialAccess
+// MITRE Techniques:   T1059, T1012, T1036, T1132, T1140, T1083, T1070, T1105, T1056, T1057, T1053, T1218, T1082, T1016, T1033
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script-powershell-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent 
+| where EventID == "4688"
+| where CommandLine contains @"reg query ""HKEY_CURRENT_USER\Software\Microsoft\Terminal Server Client\Default""" or CommandLine startswith "powershell.exe mshta.exe http" or CommandLine == "cmd.exe /c taskkill /im cmd.exe"
+| project TimeGenerated,Account,SubjectUserName, Computer, Activity, CommandLine,NewProcessName, ParentProcessName, Process

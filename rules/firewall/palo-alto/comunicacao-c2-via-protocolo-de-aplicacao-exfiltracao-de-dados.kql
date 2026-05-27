@@ -1,0 +1,64 @@
+// ============================================================
+// [Palo Alto] Comunicacao C2 via Protocolo de Aplicacao - Exfiltracao de Dados
+// ============================================================
+//
+// Descricao:
+// Identifica beaconing patterns from Palo Alto Network traffic logs based on recurrent timedelta patterns. consulta leverages various KQL functions to calculate time deltas and then compares it with total events observed in a dias to find percentage de beaconing. This outbound beaconing pattern to untrusted public networks should investigated for any malware callbacks or data exfiltration tentativas. Reference Blog: http://www.austintaylor.io/Detecta/beaconing/intrusion/Detecta/system/command/control/flare/elastic/stack/2017/06/10/Detecta-beaconing-with-flare-elasticsearch-and-intrusion-Detecta-systems/ https://techcommunity.microsoft.com/t5/microsoft-sentinel-blog/Detecta-network-beaconing-via-intra-request-time-delta-patterns/ba-p/779586 <comentario removido na anonimizacao>
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         Low
+// MITRE Tactics:      CommandAndControl
+// MITRE Techniques:   T1071, T1571
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    2 dia(s)
+// Sigma equivalente:  comunicacao-c2-via-protocolo-de-aplicacao-exfiltracao-de-dados.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let starttime = 2d;
+let endtime = 1d;
+let TimeDeltaThreshold = 25;
+let TotalEventsThreshold = 40;
+let MostFrequentTimeDeltaThreshold = 25;
+let PercentBeaconThreshold = 95;
+let Source_Exception_IPs = dynamic([ // RITM1617726
+"94.188.207.240",
+"141.226.105.240",
+"141.226.105.138",
+"141.226.105.137",
+"52.67.76.60"
+]);
+let Destination_Exception_IPs = dynamic([ //RITM1644439
+"8.8.8.8",
+"162.168.200.58", 
+"179.0.207.84",
+"52.165.165.26",
+"172.202.163.200",
+"199.19.250.205" //RITM1774555
+]);
+CommonSecurityLog
+| where DeviceVendor == "Palo Alto Networks" and Activity == "TRAFFIC"
+| where SourceIP !in (Source_Exception_IPs)
+| where DestinationIP !in (Destination_Exception_IPs)
+| where not(DestinationIP has_any ("177.126","191.235")) // IP Microsoft e Equinix
+| where TimeGenerated between (startofday(ago(starttime))..startofday(ago(endtime)))
+| where ipv4_is_private(DestinationIP)== false
+| project TimeGenerated, DeviceName, SourceUserID, SourceIP, SourcePort, DestinationIP, DestinationPort,DeviceAction, SentBytes,FlexNumber1
+| where FlexNumber1 != 0
+| where DeviceAction != "drop"
+| sort by SourceIP asc,TimeGenerated asc, DestinationIP asc, DestinationPort asc
+| serialize
+| extend nextTimeGenerated = next(TimeGenerated, 1), nextSourceIP = next(SourceIP, 1)
+| extend TimeDeltainSeconds = datetime_diff('second',nextTimeGenerated,TimeGenerated)
+| where SourceIP == nextSourceIP
+//Whitelisting criteria/ threshold criteria
+| where TimeDeltainSeconds > TimeDeltaThreshold
+| summarize count() by TimeDeltainSeconds, bin(TimeGenerated, 1h), DeviceName, SourceUserID, SourceIP, DestinationIP, DestinationPort,DeviceAction,FlexNumber1
+| summarize (MostFrequentTimeDeltaCount, MostFrequentTimeDeltainSeconds) = arg_max(count_, TimeDeltainSeconds), TotalEvents=sum(count_)
+by bin(TimeGenerated, 1h), DeviceName, SourceUserID, SourceIP, DestinationIP, DestinationPort,DeviceAction,TotalBytes = FlexNumber1
+| where TotalEvents > TotalEventsThreshold and MostFrequentTimeDeltaCount > MostFrequentTimeDeltaThreshold
+| extend BeaconPercent = MostFrequentTimeDeltaCount/toreal(TotalEvents) * 100
+| where BeaconPercent > PercentBeaconThreshold
+| extend timestamp = TimeGenerated, IPCustomEntity = DestinationIP, AccountCustomEntity = SourceUserID, HostCustomEntity = DeviceName,TotalBytes

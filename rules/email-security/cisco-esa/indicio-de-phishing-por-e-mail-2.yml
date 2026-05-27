@@ -1,0 +1,42 @@
+title: "[Cisco ESA] Indicio de Phishing por E-mail"
+id: ed51432b-2c79-43b4-877c-9b82206eba44
+status: experimental
+description: |
+  rule crosses data from "SourceEmail" table with a list de intell threat for potentially dangerous domains.
+author: UltimateBR-SIEM-Rules
+date: 2025/05/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1566
+logsource:
+  product: cisco
+  service: esa
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'cisco'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 hora(s)
+# Janela de dados (queryPeriod / lookup): 5 hora(s)
+# Severidade original: Medium
+# Vendor: Cisco | Produto: Email Security Appliance
+# --------------------------------------------------------------
+kql: |
+  let watchlist = (_GetWatchlist('<WATCHLIST_DOMAINLIST_CUSTOMIZAR>') | project Domain);
+   CommonSecurityLog
+  | where DeviceVendor == "Cisco"
+  | where DeviceProduct == "C100V Email Security Virtual Appliance"
+  | extend dominiov = trim(@"[^\w]+",tostring(split(SourceUserName,"@",1)))
+  //| project dominiov
+  | where dominiov in (watchlist)

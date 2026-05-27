@@ -1,0 +1,27 @@
+// ============================================================
+// [Palo Alto] Indicio de Phishing por E-mail - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Regra monitora conexões aceitas de países maliciosos. Gera alerta se houver mais de 5 conexões permitidas em 5 minutos.
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         High
+// MITRE Tactics:      Reconnaissance, InitialAccess
+// MITRE Techniques:   T1598, T1566
+// Recorrencia (run):  8 hora(s)
+// Janela de dados:    8 hora(s)
+// Sigma equivalente:  indicio-de-phishing-por-e-mail-geolocalizacao-anomala.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+<HOSTNAME_INTERNO> isfuzzy=true
+(CommonSecurityLog
+    | extend Country=MaliciousIPCountry, Latitude=MaliciousIPLatitude, Longitude=MaliciousIPLongitude, Confidence=ThreatConfidence)
+| where isnotempty(MaliciousIP) and isnotempty(MaliciousIPCountry) and isnotempty(MaliciousIPLatitude) and isnotempty(MaliciousIPLongitude)
+| where MaliciousIPCountry != "Brazil"
+| where DeviceAction == "allow"
+| summarize Src_Count_Malicious = count() by tostring (SourceIP), bin(TimeGenerated, 5m), MaliciousIPCountry, DestinationIP, DestinationPort, DeviceAction,DeviceProduct, Computer
+| where Src_Count_Malicious > 40

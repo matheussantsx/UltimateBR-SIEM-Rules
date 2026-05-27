@@ -1,0 +1,53 @@
+title: "[AD / Windows] Tentativa de Dump de Credenciais"
+id: 5542833a-ec0c-4b83-a8b5-85e813c7879b
+status: experimental
+description: |
+  Monitora and alerting on AD object replication (detailed auditing de directory service replication events 4928 and 4929). More info about this eventID: https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/evento-4928 https://www.ultimatewindowssecurity.com/securitylog/encyclopedia/evento.aspx?eventID=4928 <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.credential_access
+  - attack.t1207
+  - attack.t1003
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  //Windows eventIP 4928 An Active Directory replica source naming context was established
+  //Windows eventID 4929 An Active Directory replica source naming context was removed
+  SecurityEvent
+  | where EventID in ("4928","4929")
+  | extend EvData = parse_xml(EventData)
+  | extend EventDetail = EvData.EventData.Data
+  | extend DestinationDRA = EventDetail.[0].["#text"] 
+  | extend SourceDRA = EventDetail.[1].["#text"] 
+  | extend SourceMACAddr = EventDetail.[2].["#text"] 
+  | extend NamingContext = EventDetail.[3].["#text"] 
+  | extend Options = EventDetail.[4].["#text"] 
+  | extend StatusCode = EventDetail.[5].["#text"] 
+  | extend SourceHost1 = tostring(split(SourceDRA,",")[1]) | extend SourceHost = tostring(split(SourceHost1,"CN=")[1])
+  //on $left.SourceHost == $right.host
+  | where SourceDRA != "-"
+  | project TimeGenerated,Computer,Activity,Account, AccountType, EventSourceName, AuthenticationPackageName, IpAddress,IpPort, LogonGuid, LogonType, TargetDomainName, TargetSid

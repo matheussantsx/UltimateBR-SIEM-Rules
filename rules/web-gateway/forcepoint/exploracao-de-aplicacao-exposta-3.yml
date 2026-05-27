@@ -1,0 +1,66 @@
+title: "[Forcepoint SWG] Exploracao de Aplicacao Exposta"
+id: 5ed4be2f-3d13-46b0-838c-2817137ef669
+status: experimental
+description: |
+  Identifica acessos permitidos de usuários a aplicações categorizadas como "High" pela solução Forcepoint CSG, que não foram bloqueados e não pertencem à whitelist institucional.
+author: UltimateBR-SIEM-Rules
+date: 2026/01/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  product: forcepoint
+  service: swg
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'forcepoint'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 15 minuto(s)
+# Janela de dados (queryPeriod / lookup): 15 minuto(s)
+# Severidade original: High
+# Vendor: Forcepoint | Produto: Cloud Security Gateway
+# --------------------------------------------------------------
+kql: |
+  CommonSecurityLog
+  | where DeviceVendor == "Forcepoint CSG"
+  | where DeviceCustomString5 == "High"
+  | where DeviceAction != "Blocked"
+  | where DeviceCustomString1 != "<TOKEN_CLIENTE>"
+  | where Activity != "Giphy"
+  | project
+      TimeGenerated,
+      SourceUserID,
+      RequestURL,
+      DeviceAction,
+      Activity,
+      Severity = DeviceCustomString5,
+      Category = DeviceCustomString1,
+      Departament = DeviceCustomString3,
+      Computer,
+      SourceIP,
+      RequestClientApplication
+  | summarize 
+      FirstTime = min(TimeGenerated),
+      LastTime = max(TimeGenerated),
+      AllURLs = make_set(RequestURL, 20),
+      Application = make_set(Activity),
+      Actions = make_set(DeviceAction),
+      Categories = make_set(Category),
+      Departaments = make_set(Departament),
+      SourceIP = make_set(SourceIP),
+      RequestClientApplication = make_set(RequestClientApplication),
+      EventCount = count()
+      by SourceUserID
+  | order by LastTime desc

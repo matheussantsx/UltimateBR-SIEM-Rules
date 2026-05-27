@@ -1,0 +1,50 @@
+// ============================================================
+// [Forcepoint SWG] Exploracao de Aplicacao Exposta
+// ============================================================
+//
+// Descricao:
+// Identifica acessos permitidos de usuários a aplicações categorizadas como "High" pela solução Forcepoint CSG, que não foram bloqueados e não pertencem à whitelist institucional.
+//
+// Provider:           Forcepoint - Cloud Security Gateway
+// Severidade:         High
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1190
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    15 minuto(s)
+// Sigma equivalente:  exploracao-de-aplicacao-exposta-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+CommonSecurityLog
+| where DeviceVendor == "Forcepoint CSG"
+| where DeviceCustomString5 == "High"
+| where DeviceAction != "Blocked"
+| where DeviceCustomString1 != "<TOKEN_CLIENTE>"
+| where Activity != "Giphy"
+| project
+    TimeGenerated,
+    SourceUserID,
+    RequestURL,
+    DeviceAction,
+    Activity,
+    Severity = DeviceCustomString5,
+    Category = DeviceCustomString1,
+    Departament = DeviceCustomString3,
+    Computer,
+    SourceIP,
+    RequestClientApplication
+| summarize 
+    FirstTime = min(TimeGenerated),
+    LastTime = max(TimeGenerated),
+    AllURLs = make_set(RequestURL, 20),
+    Application = make_set(Activity),
+    Actions = make_set(DeviceAction),
+    Categories = make_set(Category),
+    Departaments = make_set(Departament),
+    SourceIP = make_set(SourceIP),
+    RequestClientApplication = make_set(RequestClientApplication),
+    EventCount = count()
+    by SourceUserID
+| order by LastTime desc

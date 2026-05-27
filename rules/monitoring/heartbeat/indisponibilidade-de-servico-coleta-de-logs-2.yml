@@ -1,0 +1,43 @@
+title: "[Heartbeat] Indisponibilidade de Servico / Coleta de Logs"
+id: d1bea6f1-5743-4444-af4b-75eb3c6e238a
+status: experimental
+description: |
+  This rule Monitora customer daily consumption, set at 100 GB/dias, and alerts when it reaches 90%.
+author: UltimateBR-SIEM-Rules
+date: 2025/08/06
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1489
+logsource:
+  product: azure
+  service: sentinel-heartbeat
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Sentinel Heartbeat
+# --------------------------------------------------------------
+kql: |
+  let daily_limit_gb = 100; // Limite diário em GB
+  let threshold_gb = daily_limit_gb * 0.9; // 90% do limite diário em GB
+  Usage
+  | where TimeGenerated >= startofday(now()) // Filtra o período desde o início do dia
+  | summarize startime=min(TimeGenerated), EndTime=max(TimeGenerated),TotalLogsConsumedGB = sum(Quantity) / 1024 // Converte em GB e agrupa por tabela
+  | where TotalLogsConsumedGB >= threshold_gb
+  | order by TotalLogsConsumedGB desc // Ordena por consumo em ordem decrescente
+  | project startime, EndTime, TotalLogsConsumedGB, Limit_Diario = daily_limit_gb, threshold_gb

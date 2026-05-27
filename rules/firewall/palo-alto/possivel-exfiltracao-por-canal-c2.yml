@@ -1,0 +1,58 @@
+title: "[Palo Alto] Possivel Exfiltracao por Canal C2"
+id: 09c02e49-2cd0-40a6-b182-7336da39da29
+status: experimental
+description: |
+  use case Identifica persistence de scans that seek to exploit Log4j vulnerability to mais de three different destinations, evento e reported by Firewall (FirePower) perimeter team. Detecta persistência de varreduras que buscam explorar a vulnerabilidade do Log4j para mais de três destinos diferentes. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/11/26
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.lateral_movement
+  - attack.t1041
+  - attack.t1210
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  CommonSecurityLog
+  | where DeviceProduct == "PAN-OS"
+  | where DeviceEventClassID has_any ("91991", "92046")
+  | summarize
+      FirstEvent = min(TimeGenerated),
+      LastEvent = max(TimeGenerated),
+      ListDestinationIP = makeset(DestinationIP),
+      Action = makeset(DeviceAction),
+      ListDestinationPort = makeset(DestinationPort),
+      Request = count()
+      by SourceIP, DeviceVendor
+  | where array_length(ListDestinationIP) > 3
+  | project-reorder
+      FirstEvent,
+      LastEvent,
+      DeviceVendor,
+      SourceIP,
+      ListDestinationIP,
+      ListDestinationPort,
+      Action,
+      Request

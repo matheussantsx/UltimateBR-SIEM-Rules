@@ -1,0 +1,27 @@
+// ============================================================
+// [Palo Alto] Varredura de Servicos de Rede
+// ============================================================
+//
+// Descricao:
+// Detecta conexões permitidas pelo firewall para 2 ou mais computadores diferentes e para 25 portas diferentes em um período de 15 minutos.
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         High
+// MITRE Tactics:      Reconnaissance, Discovery
+// MITRE Techniques:   T1595, T1046
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    15 minuto(s)
+// Sigma equivalente:  varredura-de-servicos-de-rede-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+CommonSecurityLog
+| where TimeGenerated >= ago(24h) 
+| where DeviceProduct =~ "PAN-OS" and DeviceAction in ("Allow","Built","Alert")
+| where not(ipv4_is_private(SourceIP))
+| where DestinationPort <= 49152   // Private or Dynamic: Ports in the range 49152 to 65535 are called private or dynamic ports.
+| summarize FristEvent = min(TimeGenerated), LastEvent = max(TimeGenerated), makeset(DestinationIP), makeset(DestinationPort), dcount(DestinationIP), dcount(DestinationPort) by SourceIPAnomalous = SourceIP, DeviceAction,DeviceProduct,DeviceName
+| where dcount_DestinationPort >= 25 and dcount_DestinationIP >= 2
+| sort by dcount_DestinationIP desc

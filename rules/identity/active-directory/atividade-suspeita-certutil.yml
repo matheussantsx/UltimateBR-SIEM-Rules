@@ -1,0 +1,53 @@
+title: "[AD / Windows] Atividade Suspeita - Certutil"
+id: 995226ac-a5b8-45f5-b60d-b7340e9c9f31
+status: experimental
+description: |
+  Esta consulta de busca procura por processos filhos de w3wp.exe que não foram observados como processos filhos nesse host nos últimos 14 dias. A execução de processos suspeitos por w3wp.exe, como 'cmd.exe /c echo', 'certutil.exe' ou 'powershell.exe', que resultam na criação de arquivos de script em pastas acessíveis pela web, é um evento raro e, portanto, geralmente um forte indício de comprometimento do servidor web e instalação de web shell. https://www.microsoft.com/security/blog/2021/02/11/web-shell-attacks-continue-to-rise/ <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/18
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1203
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let starttime = todatetime('{{StartTimeISO}}');
+    let endtime = todatetime('{{EndTimeISO}}');
+    let lookback = starttime - 1h;
+    let known_procs = (
+    SecurityEvent
+    | where TimeGenerated between(lookback..starttime)
+    | where EventID == 4688
+    | where ParentProcessName hassuffix "w3wp.exe"
+    | extend ProcessHost = strcat(Process, "-", Computer)
+    | summarize by ProcessHost);
+    SecurityEvent
+    | where TimeGenerated between(starttime..endtime)
+    | where EventID == 4688
+    | where ParentProcessName hassuffix "w3wp.exe"
+    | extend ProcessHost = strcat(Process, "-", Computer)
+    | where ProcessHost !in (known_procs)
+    | project-reorder TimeGenerated, Computer, NewProcessName, ParentProcessName, Account, NewProcessId
+    | extend timestamp = TimeGenerated, HostCustomEntity = Computer, AccountCustomEntity = Account

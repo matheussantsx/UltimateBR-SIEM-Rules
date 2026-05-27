@@ -1,0 +1,41 @@
+// ============================================================
+// [Cisco ESA] Indicio de Phishing por E-mail
+// ============================================================
+//
+// Descricao:
+// Descrição: Regra de correlação entre a tabela de Indicadores de Threat Intelligence e a tabela CiscoSegEvent para detectar e-mails suspeitos e permitidos pelo Antispam.
+//
+// Provider:           Cisco - Email Security Appliance
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1566
+// Recorrencia (run):  3 hora(s)
+// Janela de dados:    3 hora(s)
+// Sigma equivalente:  indicio-de-phishing-por-e-mail.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let dt_lookBack = 1h;
+let ioc_lookBack = 14d;
+let emailregex = @'^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$';
+ThreatIntelligenceIndicator
+| where TimeGenerated >= ago(ioc_lookBack) and ExpirationDateTime > now()
+| where Active == true
+//Filtering the table for Email related IOCs
+| where isnotempty(EmailSenderAddress)
+| join (
+    CommonSecurityLog | where TimeGenerated >= ago(dt_lookBack) and isnotempty(DestinationUserName)
+    | where DeviceVendor == "Cisco" and  DeviceEventClassID == "ESA_CONSOLIDATED_LOG_EVENT" and SimplifiedDeviceAction == "DELIVERED"
+    | extend DestinationUserName = tolower(DestinationUserName)
+    | where DestinationUserName matches regex emailregex
+    | extend CommonSecurityLog_TimeGenerated = TimeGenerated
+)
+on $left.EmailSenderAddress == $right.DestinationUserName
+| where CommonSecurityLog_TimeGenerated >= TimeGenerated and CommonSecurityLog_TimeGenerated < ExpirationDateTime
+| summarize LatestIndicatorTime = arg_max(TimeGenerated, *) by IndicatorId
+| project LatestIndicatorTime, Description, ActivityGroupNames, IndicatorId, ThreatType, Url, ExpirationDateTime, ConfidenceScore, CommonSecurityLog_TimeGenerated,
+EmailSenderName, EmailRecipient, EmailSourceDomain, EmailSourceIpAddress, EmailSubject, FileHashValue, FileHashType, DestinationUserName, DeviceEventClassID, LogSeverity, SimplifiedDeviceAction,
+SourceIP, SourcePort, DestinationIP, DestinationPort, Protocol, ApplicationProtocol
+| extend timestamp = CommonSecurityLog_TimeGenerated, AccountCustomEntity = DestinationUserName, IPCustomEntity = SourceIP, URLCustomEntity = Url

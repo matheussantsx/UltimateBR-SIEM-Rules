@@ -1,0 +1,60 @@
+title: "[Cisco ASA] Execucao de Interpretador de Comandos / Script - SMB"
+id: 71085594-0060-4566-8166-2adc102a3b4d
+status: experimental
+description: |
+  Descrição: Tentativas de requisições SMB a partir de endereços privados para endereços IPs publicos que foram listados em bases de threat intelligence como suspeitos no periodo de 1 hora.
+author: UltimateBR-SIEM-Rules
+date: 2025/07/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.reconnaissance
+  - attack.execution
+  - attack.lateral_movement
+  - attack.t1595
+  - attack.t1059
+  - attack.t1210
+logsource:
+  product: cisco
+  service: asa
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'cisco'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Cisco | Produto: Cisco ASA / FTD
+# --------------------------------------------------------------
+kql: |
+  //Regra de detecção de tentativas de requisições SMB a partir de endereços privados para endereços Publicos listados em bases de threat intelligence.
+  let Tiempo_IoC = 14d;
+  let private_ranges = datatable (ip_range: string) ['192.168.0.0/16', '172.16.0.0/12', '10.0.0.0/8'];
+  let lookup = toscalar(private_ranges| summarize l=make_list(ip_range));
+  CommonSecurityLog
+  | where TimeGenerated > ago(1h)
+  | where DeviceProduct == "Firepower"
+  | where DeviceAction has_any ('Block', 'Blocked', 'block-url', 'DENY') 
+  | where DestinationPort == "445"
+  | mv-apply l=lookup to typeof(string) on
+  (
+    where ipv4_is_match (SourceIP, l)
+  )
+  | join kind=inner ( 
+          ThreatIntelligenceIndicator
+         | where TimeGenerated > Tiempo_IoC
+         |where NetworkIP !~ ""
+          )
+      on $left.DestinationIP == $right.NetworkIP
+  | extend IPMalicious=DestinationIP
+  | project TimeGenerated, DeviceProduct ,SourceIP, SourceUserName, RequestClientApplication, IPMalicious, DestinationPort, DeviceAction, Activity

@@ -1,0 +1,58 @@
+title: "[FortiGate] Comunicacao C2 via Protocolo de Aplicacao - Geolocalizacao Anomala"
+id: 34a99459-a70b-4db4-a583-f66b644d9d41
+status: experimental
+description: |
+  Identifica tentativas de comunicação de aplicações com risco elevado, crítico (segundo classificação Fortinet) para destinos fora do Brasil e dos Estados <HOSTNAME_INTERNO>, com foco em conexões que ocorrem com frequência (20 ou mais por dia) e que não envolvem aplicações Microsoft. O objetivo é detectar possíveis acessos suspeitos ou não autorizados a destinos públicos, excluindo IPs privados e da faixa APIPA.
+author: UltimateBR-SIEM-Rules
+date: 2026/03/04
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.execution
+  - attack.t1071
+  - attack.t1204
+logsource:
+  product: fortinet
+  service: fortigate
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'fortinet'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 30 minuto(s)
+# Severidade original: Medium
+# Vendor: Fortinet | Produto: FortiGate
+# --------------------------------------------------------------
+kql: |
+  CommonSecurityLog   
+  | where DeviceEventCategory == "utm:app-ctrl"   
+  | where DeviceEventCategory contains "app"   
+  | extend CountryDestination= extract("FTNTFGTdstcountry=([^;]*)", 1, AdditionalExtensions)     
+  | extend FtgApp= extract("FTNTFGTapp=([^;]*)", 1, AdditionalExtensions)   
+  | extend Severity= extract("FTNTFGTapprisk=([^;]*)", 1, AdditionalExtensions) 
+  | extend PolicyID= extract("FTNTFGTpolicyid=([^;]*)", 1, AdditionalExtensions)     
+  | where Severity in ("critical", "elevated","high")  
+  | extend PolicyID= extract("FTNTFGTpolicyid=([^;]*)", 1, AdditionalExtensions)     
+  | where isnotempty(CountryDestination)   
+  | where CountryDestination !in ("Brazil", "<HOSTNAME_INTERNO> States")   
+  | where DeviceInboundInterface == "VLAN_60" and DeviceOutboundInterface == "ISP_MUNDIVOX" 
+  | summarize Conexoes = count(), Paises = make_set(CountryDestination, 50), Apps = make_set(FtgApp, 50) 
+    by bin(TimeGenerated, 1d), SourceIP, DestinationIP, PolicyID , DeviceOutboundInterface, DeviceInboundInterface
+  | where Apps !contains "Microsoft"  
+  | where Conexoes >= 20  
+  | where ipv4_is_private(DestinationIP) == false 
+  | extend IsApipa = ipv4_is_in_range(DestinationIP, "169.254.0.0/16") 
+  | where  IsApipa == false 
+  | project-away IsApipa 
+  | project-reorder TimeGenerated, SourceIP, DestinationIP, Paises, Apps, Conexoes, PolicyID

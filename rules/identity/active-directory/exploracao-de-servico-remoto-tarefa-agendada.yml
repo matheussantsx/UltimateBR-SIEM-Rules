@@ -1,0 +1,74 @@
+title: "[AD / Windows] Exploracao de Servico Remoto - Tarefa Agendada"
+id: 171791b8-b726-45b8-9c35-2450d1f434a0
+status: experimental
+description: |
+  This consulta Detecta instances onde an attacker has gained ability to execute code on an ADFS servidor through SMB and Remote Service or Scheduled Task. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.lateral_movement
+  - attack.t1187
+  - attack.t1210
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 7 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let timeframe = 1d;
+  // Adjust for a longer timeframe for identifying ADFS Servers
+  let lookback = 6d;
+  // Identify ADFS Servers
+  let ADFS_Servers = (
+  SecurityEvent
+  | where TimeGenerated > ago(timeframe+lookback)
+  | where EventID == 4688 and SubjectLogonId != "0x3e4"
+  | where NewProcessName has "Microsoft.IdentityServer.ServiceHost.exe"
+  | distinct Computer
+  );
+  SecurityEvent
+  | where TimeGenerated > ago(timeframe)
+  | where Computer in~ (ADFS_Servers)
+  | where Account !endswith "$"
+  // Check for scheduled task events
+  | where EventID in (4697, 4698, 4699, 4700, 4701, 4702)
+  | extend EventDataParsed = parse_xml(EventData)
+  | extend SubjectLogonId = tostring(EventDataParsed.EventData.Data[3]["#text"])
+  // Check specifically for access to IPC$ share and PIPE\svcctl and PIPE\atsvc for Service Control Services and Schedule Control Services
+  | <HOSTNAME_INTERNO> (
+      SecurityEvent
+      | where TimeGenerated > ago(timeframe)
+      | where Computer in~ (ADFS_Servers)
+      | where Account !endswith "$"
+      | where EventID == 5145
+      | where RelativeTargetName =~ "svcctl" or RelativeTargetName  =~ "atsvc"
+  )
+  // Check for lateral movement
+  | join kind=inner
+  (SecurityEvent
+  | where TimeGenerated > ago(timeframe)
+  | where Account !endswith "$"
+  | where EventID == 4624 and LogonType == 3
+  ) on $left.SubjectLogonId == $right.TargetLogonId
+  | project TimeGenerated, Account, Computer, EventID, RelativeTargetName
+  | extend timestamp = TimeGenerated, HostCustomEntity = Computer, AccountCustomEntity = Account

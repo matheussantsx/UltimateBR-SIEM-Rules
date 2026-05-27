@@ -1,0 +1,28 @@
+// ============================================================
+// [CrowdStrike] Execucao Iniciada pelo Usuario (Phishing Payload)
+// ============================================================
+//
+// Descricao:
+// Detecta possíveis artefatos maliciosos de nível "Alto" e "Crítico" em estações de trabalho. <comentario removido na anonimizacao>
+//
+// Provider:           CrowdStrike - Falcon
+// Severidade:         High
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1204
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+CrowdStrikeFalconEventStream
+| where DeviceEventClassID in ("DetectionSummaryEvent","Quarantined Files In A Detection Summary Event","Executable Written In A Detection Summary Event","Document Access In A Detection Summary Event")
+| where AdditionalExtensions !contains "standard detection and quarantine was attempted" or AdditionalExtensions !contains "Prevention/Quarantine, process was blocked from execution and quarantine was attempted" or AdditionalExtensions !contains "Prevention, operation blocked" or AdditionalExtensions !contains "File system Operation Blocked"
+| where Severity !in ("Low","Medium","Informational")
+| where DstHostName !contains "Uni"
+| summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), Total = count() by DstHostName, SrcIpAddr, DstUserName, Activity, Technique, FileName, FilePath, FileHash, Message,Severity
+| extend timestamp = StartTimeUtc, AccountCustomEntity = DstUserName, HostCustomEntity = DstHostName, IPCustomEntity = SrcIpAddr, FileHashCustomEntity = FileHash, FileHashAlgo = "MD5",Severity
+| project-reorder timestamp, Activity,Message, AccountCustomEntity, FileName,FilePath, FileHash, DstUserName, DstHostName,HostCustomEntity, IPCustomEntity,Severity
+| project-away StartTimeUtc, EndTimeUtc

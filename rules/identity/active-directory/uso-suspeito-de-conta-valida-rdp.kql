@@ -1,0 +1,27 @@
+// ============================================================
+// [AD / Windows] Uso Suspeito de Conta Valida - RDP
+// ============================================================
+//
+// Descricao:
+// Detecta when bem-sucedido connections de RDP or OpenSSH type present that not encontrados em whitelists.
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, LateralMovement
+// MITRE Techniques:   T1078, T1021
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-rdp.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let Tempo = ago(24h);
+let contas_privilegiadas = (_GetWatchlist('<WATCHLIST_CONTAS_PRIVILEGIADAS_CUSTOMIZAR>') | project SearchKeyLower = tolower(SearchKey));
+SecurityEvent
+| where TimeGenerated >= Tempo
+| where EventID == 4624 and LogonType in ("4", "10")
+| where tolower(TargetUserName) !in (contas_privilegiadas)
+| where TargetAccount !in (@"<TOKEN_CLIENTE>\usr_batchad", @"<TOKEN_CLIENTE>\usr_vcenter_scripts", @"<TOKEN_CLIENTE>\usr_adaudit") and LogonType == "4 - Batch"
+| project TimeGenerated, ADServer=Computer, IpAddress, SubjectUserName, TargetAccount, TargetUserName, Activity, LogonTypeName, Process

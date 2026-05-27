@@ -1,0 +1,33 @@
+// ============================================================
+// [Citrix Gateway] Reconhecimento - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Detecta anomalous behavior de a Source IPs, when it reports conexoes para 10 or more IPs and 5 or more different source ports in a period not exceeding 15 minutes.
+//
+// Provider:           Citrix - NetScaler / Gateway
+// Severidade:         Medium
+// MITRE Tactics:      Reconnaissance
+// MITRE Techniques:   T1595
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  reconhecimento-comportamento-anomalo.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let WhiteIP = dynamic([
+@"127.0.0.1",
+@"157.167.132.180"
+]);
+Syslog
+| where HostName == "<HOSTNAME_INTERNO>"
+| extend SourceIP = extract("Source ([^-]+)", 1, SyslogMessage)
+| extend DestinationIP = extract("Destination ([^-]+)", 1, SyslogMessage)
+| extend DestinationPort = extract(@"Destination [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:(\d+)", 1, SyslogMessage)
+| where toint(DestinationPort) <= 49152
+| where not(ipv4_is_private(SourceIP)) and SourceIP !in (WhiteIP)
+| summarize FirstEvent = min(TimeGenerated), LastEvent = max(TimeGenerated), makeset(DestinationIP), makeset(DestinationPort), dcount (tostring(DestinationIP)), dcount (tostring(DestinationPort)) by SourceIPAnomalous = SourceIP
+| where dcount_DestinationPort >= 2 and dcount_DestinationIP >= 2
+| sort by dcount_DestinationIP desc

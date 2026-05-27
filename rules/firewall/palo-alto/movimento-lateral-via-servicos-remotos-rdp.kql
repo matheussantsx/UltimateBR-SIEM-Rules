@@ -1,0 +1,33 @@
+// ============================================================
+// [Palo Alto] Movimento Lateral via Servicos Remotos - RDP
+// ============================================================
+//
+// Descricao:
+// Detecção de solicitações para endereços externos através de portas suspeitas como 5839 (TeamViewer), 5800 e 5900 (VNC), 6568 (AnyDesk), 139 e 137 (NetBIOS), 3389 (RDP), 20 e 21 (FTP).
+//
+// Provider:           Palo Alto - PAN-OS
+// Severidade:         Medium
+// MITRE Tactics:      LateralMovement, Discovery, InitialAccess
+// MITRE Techniques:   T1021, T1046, T1078
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  movimento-lateral-via-servicos-remotos-rdp.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+CommonSecurityLog 
+| where TimeGenerated > ago(1h) 
+| where DeviceProduct == "PAN-OS" and DeviceAction == "allow" 
+| where ipv4_is_private(SourceIP) and ipv4_is_private(DestinationIP) == false 
+| where DestinationPort in ('139', '137', '3389', '21', '20', '5800', '5900') 
+| where DeviceCustomString5 == "WAN"
+| summarize  FirstEvent = min(TimeGenerated), 
+LastEvent = max(TimeGenerated), 
+DestinationIPList = make_set(DestinationIP, 100), 
+DestinationCount = count() 
+by SourceIP,DeviceAction, DestinationPort, Activity, ApplicationProtocol,Rull_Allow = DeviceCustomString2, Computer, RuleName = DeviceCustomString1
+| where RuleName !in ("DEV_CONSOLE_TOTVS_OUT #012", "LAN_NOC_OUT_CA #012", "VPN_CLIENT_GUIAPI_BRASIL_OUT #012") 
+| project FirstEvent,LastEvent ,Computer, SourceIP,DeviceAction, DestinationIPList, DestinationPort, Activity, ApplicationProtocol,Rull_Allow, DestinationCount, RuleName
+| order by DestinationCount desc

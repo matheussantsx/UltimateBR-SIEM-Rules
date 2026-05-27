@@ -1,0 +1,49 @@
+title: "[Palo Alto] Execucao de Interpretador de Comandos / Script - SMB"
+id: ad6fc44a-e620-4936-8ff8-8a8a5534f3dc
+status: experimental
+description: |
+  Descrição: Regra de detecção de requisições SMB suspeitas para endereços publicos externos.
+author: UltimateBR-SIEM-Rules
+date: 2025/05/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.reconnaissance
+  - attack.execution
+  - attack.lateral_movement
+  - attack.t1595
+  - attack.t1059
+  - attack.t1210
+logsource:
+  product: paloalto
+  service: panos
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'paloalto'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Palo Alto | Produto: PAN-OS
+# --------------------------------------------------------------
+kql: |
+  //Detecção de requisições SMB para qualquer endereço externo na ultima hora
+  let ExceptionList = (_GetWatchlist('<WATCHLIST_LISTA_IP_CONFIAVEIS_CUSTOMIZAR>') | project SearchKey); 
+  CommonSecurityLog
+  | where DeviceVendor startswith "Palo" 
+  | where DestinationPort == "445" 
+  | where DeviceAction !in ("Block","deny","drop") and Reason !in ("aged-out","tcp-rst-from-server","tcp-rst-from-client") and DeviceEventClassID !in ("drop","deny")
+  | where DestinationIP !in (ExceptionList)
+  | extend private = ipv4_is_private(DestinationIP)
+  | where private == false
+  | summarize count() by TimeGenerated, DeviceProduct,DeviceAction, DeviceEventClassID, Reason,DeviceCustomString1, ApplicationProtocol, SourceIP, SourceUserName, RequestClientApplication, DestinationIP, DestinationPort, Activity

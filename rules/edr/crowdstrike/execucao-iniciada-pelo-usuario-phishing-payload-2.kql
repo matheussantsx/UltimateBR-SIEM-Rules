@@ -1,0 +1,37 @@
+// ============================================================
+// [CrowdStrike] Execucao Iniciada pelo Usuario (Phishing Payload)
+// ============================================================
+//
+// Descricao:
+// Detecta possíveis artefatos maliciosos de nível "baixo" e "médio" em estações de trabalho.
+//
+// Provider:           CrowdStrike - Falcon
+// Severidade:         Medium
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1204
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+CrowdStrikeFalconEventStream
+| where DeviceEventClassID in (
+    "DetectionSummaryEvent",
+    "Quarantined Files In A Detection Summary Event",
+    "EppDetectionSummaryEvent",
+    "Executable Written In A Detection Summary Event",
+    "Document Access In A Detection Summary Event"
+)
+| where Severity !in ("Critical","100", "High","70", "Informational","10")
+| where AdditionalExtensions !has_cs "standard detection"
+ or AdditionalExtensions !has_cs "Prevention/Quarantine"
+ or  AdditionalExtensions !has_cs "Prevention, operation blocked"
+ or AdditionalExtensions !has_cs "File system Operation Blocked"
+| where DstHostName !has_cs "Uni"
+| project TimeGenerated, DstHostName, SrcIpAddr, DstUserName, Activity, Technique, FileName, FilePath, FileHash, Message, Severity
+| summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), Total = count() by DstHostName, SrcIpAddr, DstUserName, Activity, Technique, FileName, FilePath, FileHash, Message, Severity
+| extend FileHashAlgo = "MD5"
+| project-reorder StartTimeUtc, EndTimeUtc, Activity, Message, DstUserName, FileName, FilePath, FileHash, DstHostName, SrcIpAddr, Severity

@@ -1,0 +1,48 @@
+title: "[AD / Windows] Atividade Suspeita - PowerShell"
+id: df109521-e082-437c-aeda-5a1557283c22
+status: experimental
+description: |
+  Exchange Powershell Snapin was loaded on a host, this allows for a Exchange servidor management via PowerShell. Whilst this e a legitimate administrative tool it e abused by attackers to performs actions on a compromised Exchange servidor. Hunt for unusual activity related to this Snapin including it being added on new hosts or by new contas. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/05/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.collection
+  - attack.t1119
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+    | where EventID == 4688
+    | where Process has_any ("cmd.exe", "powershell.exe", "PowerShell_ISE.exe")
+    | where isnotempty(CommandLine)  
+    | where CommandLine has "Add-PSSnapin Microsoft.Exchange.Management.Powershell.Snapin"
+    | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, Account, CommandLine
+    | extend NTDomain = tostring(split(Account,'\\',0)[0]), Name = tostring(split(Account,'\\',1)[0])  
+    | extend timestamp = FirstSeen
+    | extend HostName = tostring(split(Computer, '.', 0)[0]), DnsDomain = tostring(strcat_array(array_slice(split(Computer, '.'), 1, -1), '.'))
+    | extend Account_0_Name = Name
+    | extend Account_0_NTDomain = NTDomain
+    | extend Host_0_HostName = HostName
+    | extend Host_0_DnsDomain = DnsDomain
