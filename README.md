@@ -2,11 +2,15 @@
 
 > Repositório curado de regras **Sigma** extraídas de ambientes reais de operação de SOC no Brasil — testadas em produção, mapeadas para MITRE ATT&CK e prontas para conversão em queries nativas dos principais SIEMs.
 
+[![Casos de uso](https://img.shields.io/badge/casos%20de%20uso-356-blueviolet)](rules/)
 [![Sigma](https://img.shields.io/badge/format-Sigma-blue)](https://github.com/SigmaHQ/sigma)
 [![MITRE ATT&CK](https://img.shields.io/badge/mapped%20to-MITRE%20ATT%26CK-red)](https://attack.mitre.org/)
 [![Region](https://img.shields.io/badge/region-Brasil-yellow)](#)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
+
+**Total atual: 356 casos de uso** distribuídos em 20 providers/produtos diferentes.
+Queries KQL standalone (com cabeçalho de comentários) ficam no repositório companheiro [**KQLqueries**](https://github.com/matheussantsx/KQLqueries).
 
 ---
 
@@ -28,31 +32,37 @@ Aqui o foco é diferente:
 
 ```
 UltimateBR-SIEM-Rules/
-├── rules/
-│   ├── cloud/azure/                    # 7 regras (Azure Activity, Sign-ins)
-│   ├── edr/crowdstrike/                # 3 regras (Falcon)
-│   ├── email-security/cisco-esa/       # 3 regras (Cisco ESA + Threat Intel)
-│   ├── firewall/
-│   │   ├── palo-alto/                  # 20 regras (PAN-OS)
-│   │   ├── cisco-asa/                  # 6 regras (Cisco ASA / FTD)
-│   │   └── fortinet/                   # 2 regras (FortiGate)
-│   ├── identity/active-directory/      # 46 regras (SecurityEvent / Sysmon)
-│   ├── network/
-│   │   ├── cisco-router/               # 1 regra (Cisco IOS)
-│   │   └── citrix-gateway/             # 3 regras (NetScaler / Gateway)
-│   ├── web-gateway/forcepoint/         # 3 regras (Forcepoint CSG)
-│   └── monitoring/heartbeat/           # 6 regras (saúde de coleta de logs)
+├── rules/                                          # 356 regras Sigma (.yml)
+│   ├── edr/microsoft-defender/                     # 85 regras (Defender for Endpoint)
+│   ├── cloud/azure-ad/                             # 58 regras (Entra ID / SigninLogs)
+│   ├── cloud/azure/                                # 47 regras (Azure Activity)
+│   ├── cloud/microsoft-365/                        # 36 regras (Office Activity)
+│   ├── identity/active-directory/                  # 30 regras (SecurityEvent / Sysmon)
+│   ├── web-application-firewall/aws-waf/           # 14 regras
+│   ├── xdr/microsoft-defender-xdr/                 # 12 regras
+│   ├── identity/defender-for-identity/             # 10 regras (MDI)
+│   ├── web-application-firewall/imperva/           # 10 regras
+│   ├── analytics/correlation-custom/               # 9 regras (correlação)
+│   ├── identity/azure-ad-identity-protection/      # 9 regras (Entra IdP)
+│   ├── cloud/orca-security/                        # 8 regras
+│   ├── cloud/defender-for-cloud-apps/              # 7 regras (MCAS)
+│   ├── email-security/defender-for-office-365/     # 6 regras
+│   ├── monitoring/heartbeat/                       # 5 regras (saúde de coleta)
+│   ├── analytics/sentinel-ueba/                    # 3 regras
+│   ├── database/azure-sql/                         # 2 regras
+│   ├── email-security/microsoft-exchange/          # 2 regras
+│   ├── network/syslog-generic/                     # 2 regras
+│   └── misc/uncategorized/                         # 1 regra
 ├── tools/
-│   └── process_sentinel.py             # Processador: Sentinel export → Sigma + KQL
+│   └── process_sentinel.py                         # Processador: Sentinel export → Sigma + KQL
 └── README.md
 ```
 
-Cada regra esta disponivel em **dois formatos** lado a lado na mesma pasta:
+Cada regra é um arquivo `<slug>.yml` Sigma com metadados (título PT-BR, descrição, tags MITRE, severidade, logsource) e a query KQL embedada no campo customizado `kql:` — pronta para uso direto no Microsoft Sentinel.
 
-- **`<slug>.yml`** — Regra Sigma com metadados (titulo PT-BR, descricao, tags MITRE, severidade, logsource) e a query KQL embedada em campo `kql`.
-- **`<slug>.kql`** — Query KQL pronta para o Microsoft Sentinel, com cabecalho de comentarios contendo titulo, descricao, severidade, TTPs MITRE, recorrencia sugerida e janela de lookup.
+As versões `.kql` standalone (com cabeçalho de comentários separado) estão em [**KQLqueries**](https://github.com/matheussantsx/KQLqueries).
 
-Veja [`rules/README.md`](rules/README.md) para a tabela completa de providers e o detalhamento da anonimizacao aplicada.
+Veja [`rules/README.md`](rules/README.md) para a tabela completa de providers e o detalhamento da anonimização aplicada.
 
 ---
 
