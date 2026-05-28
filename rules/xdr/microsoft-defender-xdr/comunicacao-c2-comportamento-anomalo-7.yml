@@ -1,0 +1,48 @@
+title: "[Defender XDR] Comunicacao C2 - Comportamento Anomalo"
+id: 5bb7bc36-9289-4a0d-97ae-acdee7ec010e
+status: experimental
+description: |
+  Caso de uso identifica o uso das aplicações Whatsapp e Telegram em sua versão de desktop (.exe). Adversários podem usar serviços como Telegram e WhatsApp para enviar ou receber dados de sistemas comprometidos. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/20
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.t1102
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 12 hora(s)
+# Janela de dados (queryPeriod / lookup): 12 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  DeviceProcessEvents
+  | where FileName in ("WhatsApp.exe", "Telegram.exe")
+  | where FolderPath contains "Program Files" and (FolderPath contains "WhatsApp" or FolderPath contains "Telegram")
+  | project-reorder
+      Timestamp,
+      DeviceName,
+      InitiatingProcessAccountName,
+      FileName,
+      FolderPath,
+      AccountName,
+      AccountUpn
+  //| summarize count() by DeviceName, InitiatingProcessAccountName, FileName, FolderPath, AccountName, AccountUpn
+  | summarize count() by AccountUpn, FileName, DeviceName, FolderPath

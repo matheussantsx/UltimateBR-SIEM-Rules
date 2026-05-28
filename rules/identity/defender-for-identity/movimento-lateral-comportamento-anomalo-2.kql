@@ -1,0 +1,32 @@
+// ============================================================
+// [Defender for Identity] Movimento Lateral - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// This consulta Identifica abnormal Kerberos Ticket-Granting Ticket (TGT) usage and correlates it with network logons usando o Kerberos protocol. Excessive TGT requests (EventID 4769) within a short period by a single user may indicate ticket replay attacks or tentativas to abuse Kerberos for lateral movement. Combining this with EventID 4624 for network logons ensures focused Detecta de suspeito Kerberos activity.
+//
+// Provider:           Microsoft - Defender for Identity (MDI)
+// Severidade:         Medium
+// MITRE Tactics:      LateralMovement
+// MITRE Techniques:   T1550
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  movimento-lateral-comportamento-anomalo-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let abnormal_tgt_usage = SecurityEvent
+    | where EventID == 4769  // Solicitação de serviço Kerberos
+    | summarize TGTUsageCount = count() by TargetUserName, bin(TimeGenerated, 1h)
+    | where TGTUsageCount > 5;  // Ajuste o limite conforme o ambiente
+let unauthorized_access = SecurityEvent
+    | where EventID == 4624  // Logon bem-sucedido
+    | where LogonType == 3  // Logons de rede
+    | where AuthenticationPackageName == "Kerberos";
+abnormal_tgt_usage
+| join kind=inner (unauthorized_access) on TargetUserName
+| project TimeGenerated, TargetUserName, TGTUsageCount, Computer, LogonType, AuthenticationPackageName
+| order by TimeGenerated desc
+| limit 50

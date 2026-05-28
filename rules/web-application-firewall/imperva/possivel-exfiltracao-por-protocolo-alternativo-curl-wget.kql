@@ -1,0 +1,53 @@
+// ============================================================
+// [Imperva WAF] Possivel Exfiltracao por Protocolo Alternativo - Curl/Wget
+// ============================================================
+//
+// Descricao:
+// This Use Case Monitora HTTP requests in Imperva WAF Cloud logs that contain potentially malicioso consulta parameters (QueryString). It Detecta known command patterns often used in exploit tentativas or system reconnaissance, como accessing sensitive files (/etc/passwd), executing commands (ping, curl, wget), and invoking system functions (phpinfo, exec, python, etc.). rule excludes blocked requests (REQ_BLOCKED) to focus on potentially bem-sucedido tentativas. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Imperva - Imperva WAF
+// Severidade:         High
+// MITRE Tactics:      Exfiltration
+// MITRE Techniques:   T1048
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    15 minuto(s)
+// Sigma equivalente:  possivel-exfiltracao-por-protocolo-alternativo-curl-wget.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Lista de comandos suspeitos para detectar tentativas de injeção de comandos
+let cmd_lst = dynamic([
+    '%2fetc%2fpasswd', '%2fetc%2fshadow', '%2fbin%2fbash', 
+    'ping', 'whoami', 'phpinfo', 'curl', 'exec(', 'wget', 
+    'python', 'gcc', 'uname', 'systeminfo', 'route', 
+    'hostname', 'ifconfig'
+]);
+// Obter os ranges da watchlist de IPs conhecidos/confiáveis
+let AllowedRanges = _GetWatchlist('<WATCHLIST_UNIQUEWATCHLISTWAF_CUSTOMIZAR>')
+| project IPRange = column_ifexists("SearchKey", column_ifexists("IPRange", ""))
+| where isnotempty(IPRange);
+// Query principal para detectar injeção de comandos no Imperva WAF
+ImpervaWAFCloud
+| where DvcAction !has "REQ_BLOCKED"   // Excluir requisições bloqueadas
+| where QueryString has_any (cmd_lst)  // Corresponder a padrões de comandos conhecidos
+// Verificar se o IP está em algum dos ranges permitidos
+| join kind=leftouter (
+    AllowedRanges
+    | extend dummy = 1
+    | join kind=inner (
+        ImpervaWAFCloud 
+        | where DvcAction !has "REQ_BLOCKED"
+        | where QueryString has_any (cmd_lst)
+        | distinct SrcIpAddr
+        | extend dummy = 1
+    ) on dummy
+    | project SrcIpAddr, IPRange, IsMatch = ipv4_is_match(SrcIpAddr, IPRange)
+    | summarize IsInAllowedRange = max(IsMatch) by SrcIpAddr
+    | where IsInAllowedRange == true
+) on SrcIpAddr
+// Manter apenas os que não estão na lista de permitidos
+| where isempty(IsInAllowedRange) or IsInAllowedRange == false
+| extend IPCustomEntity = SrcIpAddr
+| project-away IPCustomEntity, EventType, HttpRequestXff, IsInAllowedRange

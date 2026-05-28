@@ -1,0 +1,55 @@
+title: "[Defender Endpoint] Coleta de Credenciais em Arquivos / Variaveis"
+id: 9a5b77df-7f80-49bd-97af-7032fce065cd
+status: experimental
+description: |
+  Detecta potentially suspeito access to files that may contain credentials, como password, credentials, secret, or key. consulta focuses on sensitive actions like reading, writing, or appending data to files located in common user directories (e.g., \usuarios\, \Documents\, \Desktop\). tal activities may indicate an tentativas by adversaries to extract or manipulate stored credentials for unauthorized access or further attacks. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/02/17
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.t1552
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint (Sysmon-equivalent)
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4663  // File access auditing
+  | where ObjectName matches regex @"(?i).*(password|credentials|secret|key|token|auth|login|passwd|certificate|apikey|access).*"  
+  | where ObjectName has_any ("\\Users\\", "\\Documents\\", "\\Desktop\\", "\\Downloads\\", "\\AppData\\", "\\OneDrive\\", "\\Temp\\")  // Common user directories
+  | where ObjectType == "File"
+  | extend 
+      User = strcat(SubjectDomainName, "\\", SubjectUserName),  // Who performed the action
+      AccessType = case(
+          AccessMask == "0x1", "ReadData",
+          AccessMask == "0x2", "WriteData",
+          AccessMask == "0x4", "AppendData",
+          AccessMask == "0x20", "WriteEA",  // Modify extended attributes
+          AccessMask == "0x40000", "WritePermissions",  // Modify file permissions
+          "Other"  // Default case
+      )
+  | where AccessType in ("ReadData", "WriteData", "AppendData", "WriteEA", "Delete", "WritePermissions")  // Focus on sensitive actions
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) 
+      by ObjectName, User, AccessType, Computer
+  | order by LastSeen desc
+  | limit 50

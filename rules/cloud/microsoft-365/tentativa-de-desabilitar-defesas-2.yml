@@ -1,0 +1,43 @@
+title: "[Microsoft 365] Tentativa de Desabilitar Defesas"
+id: d6d247bb-ea3a-429d-ac18-0259582ececd
+status: experimental
+description: |
+  Identifica when exchange audit logging has been disabled que may an Adversario tentativas to evade Detecta or avoid other defenses. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2023/09/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1562
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 hora(s)
+# Janela de dados (queryPeriod / lookup): 5 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  OfficeActivity
+  | where UserType in~ ("Admin","DcAdmin") 
+  // Only admin or global-admin can disable audit logging
+  | where Operation =~ "Set-AdminAuditLogConfig" 
+  | extend AdminAuditLogEnabledValue = tostring(parse_json(tostring(parse_json(tostring(array_slice(parse_json(Parameters),3,3)))[0])).Value)
+  | where AdminAuditLogEnabledValue =~ "False" 
+  | summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), OperationCount = count() by Operation, UserType, UserId, ClientIP, ResultStatus, Parameters, AdminAuditLogEnabledValue
+  | extend timestamp = StartTimeUtc, AccountCustomEntity = UserId, IPCustomEntity = ClientIP

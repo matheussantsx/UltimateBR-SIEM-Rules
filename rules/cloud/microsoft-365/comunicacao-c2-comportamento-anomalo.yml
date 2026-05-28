@@ -1,0 +1,121 @@
+title: "[Microsoft 365] Comunicacao C2 - Comportamento Anomalo"
+id: 0bdc5481-845d-4926-b85d-455e77f70498
+status: experimental
+description: |
+  IRIDIUM command and control IPs. Identifica a match across various data feeds for IPs IOCs related to IRIDIUM activity group.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  let IPList = dynamic(["154.223.45.38","185.141.207.140","185.234.73.19","216.245.210.106","51.91.48.210","46.255.230.229"]);
+  (union isfuzzy=true
+  (CommonSecurityLog
+  | where isnotempty(SourceIP) or isnotempty(DestinationIP)
+  | where SourceIP in (IPList) or DestinationIP in (IPList) or Message has_any (IPList)
+  | extend IPMatch = case(SourceIP in (IPList), "SourceIP", DestinationIP in (IPList), "DestinationIP", "Message") 
+  | summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated) by SourceIP, DestinationIP, DeviceProduct, DeviceAction, Message, Protocol, SourcePort, DestinationPort, DeviceAddress, DeviceName, IPMatch
+  | extend timestamp = StartTimeUtc, IPCustomEntity = case(IPMatch == "SourceIP", SourceIP, IPMatch == "DestinationIP", DestinationIP, "IP in Message Field") 
+  ),
+  (OfficeActivity
+  |extend SourceIPAddress = ClientIP, Account = UserId
+  | where  SourceIPAddress in (IPList)
+  | extend timestamp = TimeGenerated , IPCustomEntity = SourceIPAddress , AccountCustomEntity = Account
+  ),
+  (DnsEvents 
+  | extend DestinationIPAddress = IPAddresses,  Host = Computer
+  | where  DestinationIPAddress has_any (IPList) 
+  | extend timestamp = TimeGenerated, IPCustomEntity = DestinationIPAddress, HostCustomEntity = Host
+  ),
+  (imDns 
+  | extend DestinationIPAddress = DnsResponseName,  Host = Dvc
+  | where  DestinationIPAddress has_any (IPList) 
+  | extend timestamp = TimeGenerated, IPCustomEntity = SrcIpAddr, HostCustomEntity = Host
+  ),
+  (VMConnection 
+  | where isnotempty(SourceIp) or isnotempty(DestinationIp) 
+  | where SourceIp in (IPList) or DestinationIp in (IPList) 
+  | extend IPMatch = case( SourceIp in (IPList), "SourceIP", DestinationIp in (IPList), "DestinationIP", "None") 
+  | extend timestamp = TimeGenerated , IPCustomEntity = case(IPMatch == "SourceIP", SourceIp, IPMatch == "DestinationIP", DestinationIp, "None"), Host = Computer
+  ),
+  (Event
+  | where Source == "Microsoft-Windows-Sysmon"
+  | where EventID == 3
+  | extend EvData = parse_xml(EventData)
+  | extend EventDetail = EvData.DataItem.EventData.Data
+  | extend SourceIP = EventDetail.[9].["#text"], DestinationIP = EventDetail.[14].["#text"]
+  | where SourceIP in (IPList) or DestinationIP in (IPList) 
+  | extend IPMatch = case( SourceIP in (IPList), "SourceIP", DestinationIP in (IPList), "DestinationIP", "None") 
+  | extend timestamp = TimeGenerated, AccountCustomEntity = UserName, HostCustomEntity = Computer , IPCustomEntity = case(IPMatch == "SourceIP", SourceIP, IPMatch == "DestinationIP", DestinationIP, "None")
+  ),
+  (SigninLogs
+  | where isnotempty(IPAddress)
+  | where IPAddress in (IPList)
+  | extend timestamp = TimeGenerated, AccountCustomEntity = UserPrincipalName, IPCustomEntity = IPAddress
+  ),
+  (AADNonInteractiveUserSignInLogs
+  | where isnotempty(IPAddress)
+  | where IPAddress in (IPList)
+  | extend timestamp = TimeGenerated, AccountCustomEntity = UserPrincipalName, IPCustomEntity = IPAddress
+  ),
+  (W3CIISLog 
+  | where isnotempty(cIP)
+  | where cIP in (IPList)
+  | extend timestamp = TimeGenerated, IPCustomEntity = cIP, HostCustomEntity = Computer, AccountCustomEntity = csUserName
+  ),
+  (AzureActivity 
+  | where isnotempty(CallerIpAddress)
+  | where CallerIpAddress in (IPList)
+  | extend timestamp = TimeGenerated, IPCustomEntity = CallerIpAddress, AccountCustomEntity = Caller
+  ),
+  (
+  AWSCloudTrail
+  | where isnotempty(SourceIpAddress)
+  | where SourceIpAddress in (IPList)
+  | extend timestamp = TimeGenerated, IPCustomEntity = SourceIpAddress, AccountCustomEntity = UserIdentityUserName
+  ),
+  (
+  AzureDiagnostics
+  | where ResourceType == "AZUREFIREWALLS"
+  | where Category == "AzureFirewallApplicationRule"
+  | parse msg_s with Protocol 'request from ' SourceHost ':' SourcePort 'to ' DestinationHost ':' DestinationPort '. Action:' Action
+  | where isnotempty(DestinationHost)
+  | where DestinationHost has_any (IPList)  
+  | extend DestinationIP = DestinationHost 
+  | extend IPCustomEntity = SourceHost
+  ),
+  (
+  AzureDiagnostics
+  | where ResourceType == "AZUREFIREWALLS"
+  | where Category == "AzureFirewallNetworkRule"
+  | parse msg_s with Protocol 'request from ' SourceHost ':' SourcePort 'to ' DestinationHost ':' DestinationPort '. Action:' Action
+  | where isnotempty(DestinationHost)
+  | where DestinationHost has_any (IPList)  
+  | extend DestinationIP = DestinationHost 
+  | extend IPCustomEntity = SourceHost
+  )
+  )

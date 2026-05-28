@@ -1,0 +1,41 @@
+title: "[Azure] Execucao de Interpretador de Comandos / Script"
+id: 9271e1f2-68c3-4bea-bb16-6add1c1daf48
+status: experimental
+description: |
+  Identifica when a user creates an Azure CloudShell for first time. Monitora this activity to ensure only expected user using CloudShell
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1059
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  AzureActivity
+  | extend message = tostring(parse_json(Properties).message)
+  | extend AppId = tostring(parse_json(Claims).appid)
+  | where AppId contains "c44b4083-3bb0-49c1-b47d-974e53cbdf3c"
+  | where OperationNameValue =~ "Microsoft.Portal/consoles/write"
+  | extend timestamp = TimeGenerated, AccountCustomEntity = Caller, IPCustomEntity = CallerIpAddress

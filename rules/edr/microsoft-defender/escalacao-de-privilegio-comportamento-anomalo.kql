@@ -1,0 +1,29 @@
+// ============================================================
+// [Defender Endpoint] Escalacao de Privilegio - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Detecta privilege escalation events using EDR. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      PrivilegeEscalation
+// MITRE Techniques:   T0890
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  escalacao-de-privilegio-comportamento-anomalo.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ExceptionAlerts = (_GetWatchlist('<WATCHLIST_EXCEPTIONUSECASESXDR_CUSTOMIZAR>') | project SearchKey); 
+SecurityAlert
+//| where AlertType == 'WindowsDefenderAtp'
+| where Tactics contains "Escalation"
+| where not(AlertName has_any ("BR-05", "HML", "HB"))
+| where not(DisplayName has_any (ExceptionAlerts))
+| where Status == "New"
+| extend AccountName_ =  parse_json(tostring(parse_json(Entities)[5].LoggedOnUsers))[0].AccountName
+| extend ThreatName_ = tostring(parse_json(ExtendedProperties).ThreatName)
+| project TimeGenerated, AlertName, ThreatName_, ProviderName, AlertSeverity, Description, RemediationSteps, Tactics, ExtendedProperties, Entities, AccountName_

@@ -1,0 +1,117 @@
+title: "[Defender Endpoint] Criacao Suspeita de Conta"
+id: 5e34b28a-10e1-4f93-92ea-0f8a4978b0d9
+status: experimental
+description: |
+  This use case Identifica temporary contas automatically created by Lenovo update software, with name pattern Lenovo_temp_, used to perform elevated tasks on devices onde user does not have administrative permissions. alert e generated when these contas remain active for mais de 10 minutes, que may indicate a failure in automatic removal process or anomalous behavior. Persistence de these contas beyond expected timeframe poses a security risk and should investigated immediately.
+author: UltimateBR-SIEM-Rules
+date: 2025/10/09
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.execution
+  - attack.defense_evasion
+  - attack.t1136
+  - attack.t1053
+  - attack.t1036
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // --- CONFIGURAÇÕES ---
+  // Período para analisar a ATIVIDADE RECENTE. Ex: 24h, 7d
+  let AnalysisTimeframe = 24h;
+  // Limite mínimo de minutos para a atividade recente ser considerada suspeita.
+  let ActivityThresholdMinutes = 10;
+  // Período para buscar o PRIMEIRO registro histórico da conta.
+  let HistoricalLookback = 90d;
+  
+  
+  // --- CAMADA 1: ESTADO DA CONTA (Visão de 90 dias) ---
+  // Esta parte continua correta, identificando contas ativas.
+  let ActiveLenovoAccounts = 
+      DeviceLogonEvents
+      | where TimeGenerated > ago(HistoricalLookback)
+      | where AccountName startswith "lenovo_tmp_" and ActionType == "LogonSuccess"
+      | summarize by AccountName, DeviceName
+      | join kind=leftanti (
+          DeviceEvents
+          | where TimeGenerated > ago(HistoricalLookback)
+          | where AccountName startswith "lenovo_tmp_" and ActionType contains "UserAccountDeleted"
+          | summarize by AccountName, DeviceName
+      ) on AccountName, DeviceName
+      | project AccountName, DeviceName;
+  
+  
+  // --- CAMADA 2: ANÁLISE DE ATIVIDADE (Com Nomes Explícitos) ---
+  
+  // **CORREÇÃO**: Busca o 'FirstSeen' de 90 dias e o nomeia de forma única: 'TrueFirstSeen'.
+  let HistoricalData =
+      DeviceProcessEvents
+      | where TimeGenerated > ago(HistoricalLookback)
+      | join kind=inner (ActiveLenovoAccounts) on AccountName, DeviceName
+      | summarize TrueFirstSeen = min(TimeGenerated) by AccountName, DeviceName;
+  
+  // **CORREÇÃO**: Analisa a atividade RECENTE e nomeia suas colunas de forma única.
+  let RecentData =
+      DeviceProcessEvents
+      | where TimeGenerated > ago(AnalysisTimeframe)
+      | join kind=inner (ActiveLenovoAccounts) on AccountName, DeviceName
+      | summarize 
+          FirstSeen_Recent = min(TimeGenerated), 
+          LastSeen_Recent = max(TimeGenerated), 
+          EventCount_Recent = count() 
+          by AccountName, DeviceName
+      | extend DurationMinutes_Recent = datetime_diff("minute", LastSeen_Recent, FirstSeen_Recent)
+      | where DurationMinutes_Recent > ActivityThresholdMinutes;
+  
+  // Coleta os caminhos de imagem da atividade recente.
+  let ImagePathsRecent = 
+      DeviceImageLoadEvents
+      | where TimeGenerated > ago(AnalysisTimeframe)
+      | join kind=inner (ActiveLenovoAccounts) on $left.DeviceName == $right.DeviceName and $left.InitiatingProcessAccountName == $right.AccountName
+      | summarize FolderPaths = make_set(FolderPath) by DeviceName, InitiatingProcessAccountName;
+  
+  
+  // --- RESULTADO FINAL (Com Junção e Projeção Corrigidas) ---
+  // O ponto de partida é a atividade RECENTE que atende ao critério de duração.
+  RecentData
+  // Juntamos com os dados históricos para obter o 'TrueFirstSeen'.
+  | join kind=inner (HistoricalData) on AccountName, DeviceName
+  | join kind=leftouter (ImagePathsRecent) on $left.DeviceName == $right.DeviceName and $left.AccountName == $right.InitiatingProcessAccountName
+  // **CORREÇÃO**: O cálculo da "idade" da conta agora usa as colunas corretas e únicas.
+  | extend TotalActivityLifetimeDays = datetime_diff("day", LastSeen_Recent, TrueFirstSeen)
+  | project
+      // O verdadeiro primeiro registro nos últimos 90 dias.
+      FirstSeen_Historical = TrueFirstSeen,
+      // O último registro visto dentro do 'AnalysisTimeframe'.
+      LastSeen_Recent,
+      // A duração do surto de atividade recente (em minutos).
+      DurationMinutes_Recent,
+      // A "idade" total da atividade da conta (em dias).
+      TotalActivityLifetimeDays,
+      DeviceName,
+      AccountName,
+      EventCount_InTimeframe = EventCount_Recent,
+      FolderPaths,
+      Alert = strcat("Conta '", AccountName, "' ativa por ", DurationMinutes_Recent, " minutos recentemente.")
+  | order by DurationMinutes_Recent desc

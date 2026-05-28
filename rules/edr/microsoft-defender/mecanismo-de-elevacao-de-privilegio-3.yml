@@ -1,0 +1,72 @@
+title: "[Defender Endpoint] Mecanismo de Elevacao de Privilegio"
+id: 9e8372f3-56fc-4c4e-ac86-17462abba12c
+status: experimental
+description: |
+  This Detecta consulta Identifica suspeito use de sudo command on endpoints Monitora by Microsoft Defender for Endpoint. consulta focuses on commands that may indicate privilege escalation tentativas, como starting an interactive shell, running commands as root user, or switching usuarios with elevated privileges. Detecta classifies different suspeito commands into severity levels based on their potential threat. <comentario removido na anonimizacao> (<TICKET_ID>)
+author: UltimateBR-SIEM-Rules
+date: 2025/10/16
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.t1548
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let LoginHistory = DeviceLogonEvents
+  | where TimeGenerated >= ago(24h)
+  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by AccountName, DeviceName
+  | extend FirstSeenFormatted = format_datetime(FirstSeen, 'M/d/yyyy, h:mm:ss.fff tt'),
+           LastSeenFormatted = format_datetime(LastSeen, 'M/d/yyyy, h:mm:ss.fff tt')
+  | project DeviceName, LoginHistory = bag_pack("AccountName", AccountName, "FirstSeen", FirstSeenFormatted, "LastSeen", LastSeenFormatted)
+  | summarize LoginHistory = make_set(LoginHistory) by DeviceName;
+  
+  let exception_proccessFileName = dynamic(["rtkauduservice64.exe", "powermgrinst.exe", "QualysAgent.exe", "MicrosoftDependencyAgent.exe", "TaniumExecWrapper.exe", "TaniumClient.exe", "Tanium" ,"gc_worker.exe", "Windows Defender", "Defender", "MDE", "AzureSecurityWindowsAgent", "Wrapper.ps1", " /usr/lib/jvm/java-1.8.0-amazon-corretto.x86_64", "java-1.8.0-openjdk-1.8.0.432.b06-1.amzn2.0.1.x86_64"]);
+  let exception_file = dynamic(["ack.ps1"]);
+  
+  DeviceProcessEvents
+  | where TimeGenerated >= ago(24h)
+  | where ProcessCommandLine has "sudo"
+  | where InitiatingProcessAccountName != "SYSTEM"
+  | where not(ProcessCommandLine has_any (exception_proccessFileName)) and not(ProcessCommandLine has_any (exception_file))
+  | extend SuspiciousCommand = case(
+      ProcessCommandLine matches regex @"sudo su\b", "Sudo 'su' command",
+      ProcessCommandLine matches regex @"sudo -i\b", "Sudo interactive shell",
+      ProcessCommandLine matches regex @"sudo -u root\b", "Sudo as root",
+      ProcessCommandLine matches regex @"sudo .*?bash\b", "Sudo with bash execution",
+      "None"
+  )
+  | where SuspiciousCommand != "None"
+  | project TimeGenerated, DeviceName, AccountName, InitiatingProcessAccountName, EffectiveUser = tostring(parse_json(AdditionalFields)['InitiatingProcessPosixEffectiveUser']['Name']), RealUser = tostring(parse_json(AdditionalFields)['InitiatingProcessPosixRealUser']['Name']), ProcessCommandLine, SuspiciousCommand
+  | summarize Count = count(), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by DeviceName, Users = tostring(bag_pack("InitiatingProcessAccountName", InitiatingProcessAccountName, "EffectiveUser", EffectiveUser, "RealUser", RealUser)), SuspiciousCommand, ProcessCommandLine
+  | extend Severity = case(
+      SuspiciousCommand has "Sudo 'su' command", "High",
+      SuspiciousCommand has "Sudo interactive shell", "Medium",
+      SuspiciousCommand has "Sudo as root", "High",
+      SuspiciousCommand has "Sudo with bash execution", "High",
+      "Informational"
+  )
+  | sort by StartTime desc
+  | join kind=leftouter (LoginHistory) on DeviceName
+  | project DeviceName, Users, LoginHistory, SuspiciousCommand, ProcessCommandLine, StartTime, EndTime
+  | project-reorder StartTime, EndTime

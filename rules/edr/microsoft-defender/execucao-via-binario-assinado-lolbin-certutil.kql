@@ -1,0 +1,29 @@
+// ============================================================
+// [Defender Endpoint] Execucao via Binario Assinado (LOLBin) - Certutil
+// ============================================================
+//
+// Descricao:
+// CMSTP technique (T1218.003), que falls under Execution (TA0002) and Defense Evasion (TA0005) tactics, involves usando o conexao Manager Profile Installer (CMSTP) to execute malicioso scripts on a system. CMSTP e a legitimate tool in Windows, normally used to set up VPN connections and other network services. However, it can abused by attackers to execute malicioso commands on compromised systems. CMSTP allows for execution de arbitrary commands by specifying a malicioso INF file or using specific command-line arguments, thus bypassing certain security controls. This technique takes advantage de legitimate execution context de CMSTP, helping attackers to hide malicioso activity and avoid Detecta by security solutions. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion, Execution
+// MITRE Techniques:   T1218, T1059
+// Recorrencia (run):  5 minuto(s)
+// Janela de dados:    5 minuto(s)
+// Sigma equivalente:  execucao-via-binario-assinado-lolbin-certutil.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceFileEvents
+| where FileName == "cmstp.exe" // CMSTP, a legitimate process that can be used for malicious execution
+| where FolderPath has_any ("\\Windows\\System32\\", "\\Windows\\SysWOW64\\") // CMSTP typically resides in these directories
+| where InitiatingProcessCommandLine has_any ("/s", "/u", "/c", "/q", "/noexit", "/i","install", "/d") // Common arguments for malicious script execution
+| where InitiatingProcessCommandLine has_any ("http", "https", ".bat", ".cmd", ".vbs", ".js", "powershell", "invoke", "iex", "certutil", "curl", "wget") // Indicators of external scripts or downloads
+| project TimeGenerated, DeviceName, InitiatingProcessFileName, FolderPath, InitiatingProcessCommandLine, ReportId, FileName, InitiatingProcessAccountName, InitiatingProcessMD5
+| extend AlertSeverity = case(
+    InitiatingProcessCommandLine has_any ("http", "https", "invoke", "iex", "certutil", "curl", "wget"), "High",
+    "Medium")
+| order by TimeGenerated desc

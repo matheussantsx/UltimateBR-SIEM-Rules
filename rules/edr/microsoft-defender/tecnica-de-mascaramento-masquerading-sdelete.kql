@@ -1,0 +1,24 @@
+// ============================================================
+// [Defender Endpoint] Tecnica de Mascaramento (Masquerading) - SDelete
+// ============================================================
+//
+// Descricao:
+// This Detecta Procura por command line parameters associados com use de Sysinternals sdelete (https://docs.microsoft.com/sysinternals/downloads/sdelete) to delete multiple files on a host C drive. <comentario removido na anonimizacao> A threat actor may re-name tool to avoid Detecta and then use it for destructive attacks on a host.
+//
+// Provider:           Microsoft - Defender for Endpoint (Sysmon-equivalent)
+// Severidade:         Low
+// MITRE Tactics:      DefenseEvasion, Impact
+// MITRE Techniques:   T1485, T1036
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  tecnica-de-mascaramento-masquerading-sdelete.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+  | where EventID == 4688
+  | where Process !~ "sdelete.exe"
+  | where CommandLine has_all ("accepteula", "-r", "-s", "-q", "c:/")
+  | where CommandLine !has ("sdelete")

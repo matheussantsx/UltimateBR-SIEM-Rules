@@ -1,0 +1,43 @@
+title: "[Defender Endpoint] Coleta de Dados - Comportamento Anomalo"
+id: bb14fd1a-b279-4e5e-8180-6eef9b58fdb0
+status: experimental
+description: |
+  This consulta Monitora possible tentativas to capture audio on devices, a behavior associados com Audio Capture technique (T1123). Adversaries can use tools to record conversations captured by a device microphone, compromising privacy and security de sensitive data. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/11
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.collection
+  - attack.t1123
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de captura de áudio
+  DeviceProcessEvents
+  | where ProcessCommandLine has_any("microphone", "audio", "record", "voice") 
+     or InitiatingProcessCommandLine has_any("microphone", "audio", "record", "voice")
+  | where FileName in ("audiodump.exe", "arecord", "sox", "rec", "ffmpeg", "pactl")
+  | extend IsSuspicious = InitiatingProcessFileName !in ("Teams")
+  | project TimeGenerated, DeviceName, AccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ProcessCommandLine, IsSuspicious
+  | order by TimeGenerated desc

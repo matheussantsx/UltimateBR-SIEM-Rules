@@ -1,10 +1,10 @@
 title: "[Heartbeat] Indisponibilidade de Servico / Coleta de Logs"
-id: f904f692-413d-4f9a-953a-0d9f6dc219de
+id: 94fead04-3a0d-480c-9720-fbe484b8c17a
 status: experimental
 description: |
-  Este caso monitora equipamentos categorizados como Alta Severidade: Aplica-se às plataformas que devem enviar logs constantemente, o alerta é gerado após 50 minutos de indisponibilidade de logs.
+  This rule Monitora customer daily consumption, set at 150 GB/dias, and alerts when it reaches 90%. Creation: <TICKET_ID> Revision: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
 author: UltimateBR-SIEM-Rules
-date: 2026/04/10
+date: 2025/09/01
 references:
   - https://attack.mitre.org/
 tags:
@@ -28,32 +28,17 @@ level: high
 # Metadados operacionais (Microsoft Sentinel)
 # --------------------------------------------------------------
 # Recorrencia sugerida (queryFrequency): 1 hora(s)
-# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
 # Severidade original: High
 # Vendor: Microsoft | Produto: Sentinel Heartbeat
 # --------------------------------------------------------------
 kql: |
-  let ConsultedTime = ago(30d);
-  let DescriptionHeartbeat = dynamic("The Active Directory is not sent log to sentinel");
-  let DescriptionCitirx = dynamic("The Citrix Netscaler has not sent logs to Sentinel");
-  let ListCit = datatable (Computer:string) 
-  ["<HOSTNAME_INTERNO>"];
-  let ListLogCollector = datatable (Computer:string) 
-  ["<HOSTNAME_INTERNO>","<HOSTNAME_INTERNO>"]; 
-  let query1 = ( 
-  Heartbeat
-  | where TimeGenerated > ConsultedTime
-  | where Computer !in~ (ListLogCollector)
-  | summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
-  | where MinutesWithoutLogs >= 50
-  | extend DescriptionHeartbeat
-  );
-  let query2 = (
-  Syslog
-  | where TimeGenerated >= ConsultedTime
-  | where HostName in (ListCit)
-  | summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
-  | where MinutesWithoutLogs >= 50
-  | extend DescriptionCitirx
-  );
-  <HOSTNAME_INTERNO> query1,query2
+  let daily_limit_gb = 150; // Limite diário em GB. Alterado na reunião técnica do dia 23/10/2024 em adequação ao novo contrato
+  let threshold_gb = daily_limit_gb * 0.9; // 90% do limite diário em GB
+  Usage
+  | where TimeGenerated >= startofday(now())
+  | where IsBillable == "true" // Considerar somente tabelas que geram custo.
+  | summarize TotalLogsConsumedGB = sum(Quantity) / 1024 // Converte em GB e agrupa por tabela
+  | where TotalLogsConsumedGB >= threshold_gb
+  | order by TotalLogsConsumedGB desc // Ordena por consumo em ordem decrescente
+  | project TotalLogsConsumedGB,Limit_Diario = daily_limit_gb, threshold_gb

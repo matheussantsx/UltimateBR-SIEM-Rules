@@ -1,0 +1,46 @@
+title: "[Imperva WAF] Atividade Suspeita - Geolocalizacao Anomala"
+id: b4b04731-83a2-4ab1-a2ef-068010ae1652
+status: experimental
+description: |
+  You do not have permissions to run this consulta. Try resetting alert rule by editing and saving it (without changing any settings). malicioso Client- Detecta conexoes de known malicioso client onde conexao was permit
+author: UltimateBR-SIEM-Rules
+date: 2025/04/17
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.reconnaissance
+  - attack.t1589
+  - attack.t1595
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 15 minuto(s)
+# Janela de dados (queryPeriod / lookup): 30 minuto(s)
+# Severidade original: High
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  let <TOKEN_CLIENTE> = (workspace('LOG-SENTINEL-PRD-LATAM-<TOKEN_CLIENTE>').ThreatIntelligenceIndicator
+  | where isnotempty( NetworkIP)
+  | summarize by NetworkIP
+  );
+  ImpervaWAFCloud
+  | where ClientApp in~ ('VulnerabilityScanner', 'DDoSBot', 'ClickBot','CommentSpamBot','HackingTool', 'SpamBot', 'Worm')
+  | extend <TOKEN_CLIENTE> = iff((SrcIpAddr in (<TOKEN_CLIENTE>)),"Yes","Not watched")
+  | where DvcAction !startswith 'REQ_BLOCKED' or DvcAction !startswith 'REQ_BAD_'
+  | summarize ListURL=make_set(UrlOriginal), CantidadDeEventos=count () by SuspiciousIPSource=SrcIpAddr,EventVendor,AttackName, DvcAction,NetworkApplicationProtocol,UrlOriginal,BrowserType,Country,City,CommanRequesQuery = QueryString,ClientApp,<TOKEN_CLIENTE>
+  | project-reorder EventVendor,AttackName,SuspiciousIPSource,DvcAction,ClientApp,CommanRequesQuery,ListURL

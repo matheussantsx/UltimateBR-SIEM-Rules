@@ -1,0 +1,67 @@
+title: "[Azure] Impacto - Comportamento Anomalo"
+id: 0176c1af-7d8a-4053-b65f-98c2298e6fbf
+status: experimental
+description: |
+  Indicates when an anomalous numero de VM creations or deployment activities occur no Azure via AzureActivity log. anomaly Detecta Identifica activities that have occurred both since start de dias 1 dias ago and start de dias 7 dias ago. start de dias e considered 12am UTC time.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1496
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 7 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let szOperationNames = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Resources/deployments/write"]);
+  let starttime = 7d;
+  let endtime = 1d;
+  AzureActivity
+  | where TimeGenerated between (startofday(ago(starttime)) .. startofday(ago(endtime)))
+  | where OperationNameValue  in~ (szOperationNames)
+  | summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), ActivityTimeStamp = makelist(TimeGenerated), ActivityStatusValue = makelist(ActivityStatusValue), 
+  OperationIds = makelist(OperationId), CallerIpAddress = makelist(CallerIpAddress), CorrelationId = makelist(CorrelationId) 
+  by ResourceId, Caller, OperationNameValue, Resource, ResourceGroup
+  | mvexpand CallerIpAddress
+  | where isnotempty(CallerIpAddress)
+  | make-series dResourceCount=dcount(ResourceId)  default=0 on StartTimeUtc in range(startofday(ago(7d)), now(), 1d) 
+  by Caller, tostring(ActivityTimeStamp), tostring(ActivityStatusValue), tostring(OperationIds), tostring(CallerIpAddress), tostring(CorrelationId), ResourceId, OperationNameValue , Resource, ResourceGroup
+  | extend (RSquare,Slope,Variance,RVariance,Interception,LineFit)=series_fit_line(dResourceCount)
+  | where Slope > 0.2
+  | join kind=leftsemi (
+  // Last day's activity is anomalous
+  AzureActivity
+  | where TimeGenerated >= startofday(ago(endtime))
+  | where OperationNameValue in~ (szOperationNames)
+  | summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), ActivityTimeStamp = makelist(TimeGenerated), ActivityStatusValue = makelist(ActivityStatusValue), 
+  OperationIds = makelist(OperationId), CallerIpAddress = makelist(CallerIpAddress), CorrelationId = makelist(CorrelationId) 
+  by ResourceId, Caller, OperationNameValue, Resource, ResourceGroup
+  | mvexpand CallerIpAddress
+  | where isnotempty(CallerIpAddress)
+  | make-series dResourceCount=dcount(ResourceId)  default=0 on StartTimeUtc in range(startofday(ago(1d)), now(), 1d) 
+  by Caller, tostring(ActivityTimeStamp), tostring(ActivityStatusValue), tostring(OperationIds), tostring(CallerIpAddress), tostring(CorrelationId), ResourceId, OperationNameValue , Resource, ResourceGroup
+  | extend (RSquare,Slope,Variance,RVariance,Interception,LineFit)=series_fit_line(dResourceCount)
+  | where Slope > 0.2    
+  ) on Caller, CallerIpAddress        
+  | mvexpand todynamic(ActivityTimeStamp), todynamic(ActivityStatusValue), todynamic(OperationIds), todynamic(CorrelationId)
+  | extend timestamp = ActivityTimeStamp, AccountCustomEntity = Caller, IPCustomEntity = CallerIpAddress

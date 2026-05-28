@@ -1,0 +1,43 @@
+title: "[Azure] Indicio de Phishing por E-mail"
+id: 09d98b15-e084-4e8b-a334-9e5865b4f429
+status: experimental
+description: |
+  This rule visualizes most blocked domains that send inbound e-mails to organization usuarios. It e triggered when an email from a specific domain e blocked in Microsoft email system (Exchange or Defender for Office 365). rule groups domains based on numero de blocked e-mails, providing insight into sources de potentially malicioso or unwanted e-mails that being intercepted by organization security system. analysis covers last 7 dias de email data.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.collection
+  - attack.initial_access
+  - attack.t1074
+  - attack.t1566
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  EmailEvents
+  | where EmailDirection == "Inbound"
+  | where DeliveryAction == "Blocked"
+  | extend Domain = tostring(split(SenderMailFromAddress, "@")[-1])
+  | summarize BlockedCount=count()by Domain
+  | where isnotempty(Domain)

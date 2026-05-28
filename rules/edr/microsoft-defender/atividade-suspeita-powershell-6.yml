@@ -1,0 +1,41 @@
+title: "[Defender Endpoint] Atividade Suspeita - PowerShell"
+id: fcb95af1-dec2-49ea-9654-02032c4c125d
+status: experimental
+description: |
+  Input Prompt technique (T1134) involves executing commands or scripts that generate prompts for entering credentials, que can used by attackers to capture sensitive information. In Credential Access attacks, attacker can use methods como login prompts or credential requests to try to steal authentication information. Commands como net user, runas, get-credential (PowerShell) and new-pscredential can used to request user credentials and capture them for misuse. This consulta Procura por events onde command-line processes, como cmd.exe, PowerShell, Bash, and Python, executing commands that request user credentials. focus e on identifying use de specific commands that can generate prompts to capture credentials.
+author: UltimateBR-SIEM-Rules
+date: 2025/07/31
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1134
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  DeviceProcessEvents
+  | where FileName in ("cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "python.exe") // Considera shells de linha de comando e scripts comuns
+  | where ProcessCommandLine has_any ("net user", "runas", "get-credential", "new-pscredential") // Comandos que geram prompts de entrada de credenciais
+  | project TimeGenerated, DeviceName, InitiatingProcessAccountName,InitiatingProcessFileName, ProcessCommandLine, ReportId
+  | extend AlertSeverity = case(ProcessCommandLine has "net user", "High", ProcessCommandLine has "runas", "High", ProcessCommandLine has "get-credential", "Medium", "Low")
+  | order by TimeGenerated desc

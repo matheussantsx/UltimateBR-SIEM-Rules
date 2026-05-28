@@ -1,0 +1,58 @@
+title: "[Defender Endpoint] Persistencia via Tarefa Agendada - Tarefa Agendada"
+id: 2653047f-c7cd-4b63-bb65-30bc35288787
+status: experimental
+description: |
+  This consulta Detecta potentially suspeito activities related to creation, modification, or deletion de scheduled tasks, particularly those initiated by privileged contas. It correlates task scheduling events (4698, 4699, 4700) with process execution (4688) involving use de schtasks.exe. Scheduled tasks often used by adversaries to maintain persistence or execute malicioso payloads.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1603
+  - attack.t1053
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let high_privilege_accounts = SecurityEvent
+      | where EventID == 4624 and LogonType in (2, 3, 10)  // Logons interativos ou remotos
+      | summarize by AccountName;
+  SecurityEvent
+  | where EventID in (4698, 4699, 4700)  // Eventos de tarefas agendadas
+  | extend ActionType = case(
+      EventID == 4698, "Task Created",
+      EventID == 4699, "Task Updated",
+      EventID == 4700, "Task Deleted",
+      "Unknown"
+  )
+  | extend IsHighPrivilege = iff(AccountName in (high_privilege_accounts), "True", "False")
+  | project TimeGenerated, Computer, AccountName, IsHighPrivilege, ActionType, EventID
+  | join kind=inner (
+      SecurityEvent
+      | where EventID == 4688  // Criação de processo
+      | where NewProcessName has "schtasks.exe"
+      | project TimeGenerated, Computer, AccountName, NewProcessName, CommandLine
+  ) on Computer, AccountName
+  | where IsHighPrivilege == "True"  // Foco em contas privilegiadas
+  | order by TimeGenerated desc
+  | limit 50

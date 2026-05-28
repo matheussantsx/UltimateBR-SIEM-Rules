@@ -1,0 +1,33 @@
+// ============================================================
+// [Defender for Identity] Execucao via Binario Assinado (LOLBin) - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta Detecta suspeito executions de mshta.exe process, que e frequently exploited by attackers to run malicioso scripts on Windows systems. It Identifica executions onde command line contains common attack patterns, como remote calls (http,.hta), embedded scripts (vbscript:, javascript:), and suspeito encodings (-e, -enc). Additionally, it analyzes parent process, highlighting cases onde mshta.exe was launched by explorer.exe, cmd.exe, powershell.exe, or wscript.exe, que may indicate malicioso activity. consulta also focuses on rapid executions (duration de less than 60 seconds), a characteristic de automated attacks.
+//
+// Provider:           Microsoft - Defender for Identity (MDI)
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion
+// MITRE Techniques:   T1218
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-via-binario-assinado-lolbin-powershell.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where EventID == 4688  // Evento de criação de processo
+| where NewProcessName has "mshta.exe"  // Filtra processos relacionados ao mshta.exe
+| extend IsSuspicious =
+    iff(CommandLine has_any ("http", ".hta", "vbscript:", "javascript:", "-e", "-enc", "document.write"), "True", "False")  // Identifica argumentos suspeitos
+| where IsSuspicious == "True"  // Retorna apenas execuções suspeitas
+| extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+| extend IsMaliciousParent = iff(ParentProcessName in ("explorer.exe", "cmd.exe", "powershell.exe", "wscript.exe"), "True", "False")
+| summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName, IsMaliciousParent
+| extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+| where Duration < 60  // Detecta execuções rápidas, indicando possíveis execuções automatizadas
+| where IsMaliciousParent == "True"  // Destaca processos originados de pais suspeitos
+| order by LastSeen desc
+| limit 50

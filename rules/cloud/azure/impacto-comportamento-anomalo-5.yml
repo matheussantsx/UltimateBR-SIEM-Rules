@@ -1,0 +1,54 @@
+title: "[Azure] Impacto - Comportamento Anomalo"
+id: 84678d35-611f-4b89-9179-cd2a24791be8
+status: experimental
+description: |
+  Identifica when a rare Resource and ResourceGroup deployment occurs by a previously unseen caller.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1496
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  // Add or remove operation names below as per your requirements. For operations lists, please refer to https://learn.microsoft.com/en-us/Azure/role-based-access-control/resource-provider-operations#all
+  let szOperationNames = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Resources/deployments/write", "Microsoft.Resources/subscriptions/resourceGroups/write"]);
+  let starttime = 14d;
+  let endtime = 1d;
+  let RareCaller = AzureActivity
+  | where TimeGenerated between (ago(starttime) .. ago(endtime))
+  | where OperationNameValue in~ (szOperationNames)
+  | summarize count() by CallerIpAddress, Caller, OperationNameValue, bin(TimeGenerated,1d)
+  // Returns all the records from the right side that don't have matches from the left.
+  | join kind=rightantisemi (
+  AzureActivity
+  | where TimeGenerated > ago(endtime)
+  | where OperationNameValue in~ (szOperationNames)
+  | summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), ActivityTimeStamp = make_set(TimeGenerated,100), ActivityStatusValue = make_set(ActivityStatusValue,100), CorrelationIds = make_set(CorrelationId,100), ResourceGroups = make_set(ResourceGroup,100), ResourceIds = make_set(_ResourceId,100), ActivityCountByCallerIPAddress = count()
+  by CallerIpAddress, Caller, OperationNameValue) on CallerIpAddress, Caller, OperationNameValue;
+  RareCaller
+  | extend Name = iif(Caller has '@',tostring(split(Caller,'@',0)[0]),"")
+  | extend UPNSuffix = iif(Caller has '@',tostring(split(Caller,'@',1)[0]),"")
+  | extend AadUserId = iif(Caller !has '@',Caller,"")

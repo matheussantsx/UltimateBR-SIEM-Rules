@@ -1,0 +1,33 @@
+// ============================================================
+// [Defender XDR] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// This rule Identifica device logons from IPs addresses not associados com any machine in Microsoft Defender ATP.
+//
+// Provider:           Microsoft - Defender XDR
+// Severidade:         High
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1078
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-19.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceLogonEvents
+| where RemoteIPType == "Public"
+| join kind=leftanti (
+    DeviceNetworkInfo
+    | project NetworkInfo = todynamic(IPAddresses )
+    | mvexpand NetworkInfo
+    | project IpAddress = tostring(parse_json(NetworkInfo).IPAddress)
+    | distinct IpAddress
+) on $left.RemoteIP == $right.IpAddress // Removes any IP addresses assigned to a device
+| join kind=leftanti (
+    IdentityLogonEvents
+    | where ISP != "INTERNAL_NETWORK"
+) on $left.RemoteIP == $right.IPAddress // Remove any IP addresses identified as internal by Microsoft Cloud App Security
+| summarize EarliestEvent = min(Timestamp), LatestEvent = max(Timestamp), Instances = count(), DistinctMachines = dcount(DeviceId) by AccountDomain,DeviceName,InitiatingProcessCommandLine,InitiatingProcessFolderPath, AccountName, LogonType, RemoteIP, ActionType

@@ -1,0 +1,107 @@
+title: "[AD / Windows] Uso Suspeito de Conta Valida"
+id: d5420dc5-8cf5-4354-9bb9-56cb15d7ca57
+status: experimental
+description: |
+  Search for user principal name (UPN) events. Procura por contas created and then deleted in under 24 hours. Attackers pode criar an conta for their use, and then remove conta when no longer needed. Ref : https://docs.microsoft.com/azure/active-directory/fundamentals/security-operations-user-contas#short-lived-conta Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/11
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1078
+  - attack.t1098
+  - attack.t1136
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  // Search for user principal name (UPN) events
+  // Look for accounts created and then deleted in under 24 hours
+  let query_period = 1d; // Define the period of interest as 24 hours
+  // Extract and identify deleted user accounts within the last 24 hours
+  let deleted_users = AuditLogs
+  | where TimeGenerated > ago(query_period)
+  | where OperationName =~ "Delete user"
+  | extend 
+      UserPrincipalName = extract(@"([a-f0-9]{32})?(.*)", 2, tostring(TargetResources[0].userPrincipalName)),
+      DeletedByUser = tostring(InitiatedBy.user.userPrincipalName),
+      DeletedByIPAddress = tostring(InitiatedBy.user.ipAddress),
+      DeletedByApp = tostring(InitiatedBy.app.displayName)
+  | project 
+      Deletion_TimeGenerated = TimeGenerated,
+      UserPrincipalName,
+      DeletedByUser,
+      DeletedByIPAddress,
+      DeletedByApp,
+      Deletion_AdditionalDetails = AdditionalDetails,
+      Deletion_InitiatedBy = InitiatedBy,
+      Deletion_TargetResources = TargetResources;
+  // Extract and identify user accounts created within the last 24 hours
+  let created_users = AuditLogs
+  | where TimeGenerated > ago(query_period)
+  | where OperationName =~ "Add user"
+  | extend 
+      UserPrincipalName = tostring(TargetResources[0].userPrincipalName),
+      CreatedByUser = tostring(InitiatedBy.user.userPrincipalName),
+      CreatedByIPAddress = tostring(InitiatedBy.user.ipAddress),
+      CreatedByApp = tostring(InitiatedBy.app.displayName)
+  | project 
+      Creation_TimeGenerated = TimeGenerated,
+      UserPrincipalName,
+      CreatedByUser,
+      CreatedByIPAddress,
+      CreatedByApp,
+      Creation_AdditionalDetails = AdditionalDetails,
+      Creation_InitiatedBy = InitiatedBy,
+      Creation_TargetResources = TargetResources;
+  // Join created and deleted user accounts based on UPN and filter for those deleted within 24 hours
+  deleted_users
+  | join kind=inner (created_users) on UserPrincipalName
+  | extend TimeDelta = Deletion_TimeGenerated - Creation_TimeGenerated
+  | where TimeDelta between (time(0s) .. query_period)
+  | where DeletedByUser != "<USUARIO@DOMINIO>" // Exclude known benign account
+  | extend 
+      timestamp = Deletion_TimeGenerated,
+      CustomAccountEntity = UserPrincipalName,
+      IPCustomEntity = DeletedByIPAddress
+  | extend Description = "Monitora contas que foram criadas e excluídas em um período de 24 horas"
+  | project 
+      Creation_TimeGenerated,
+      Deletion_TimeGenerated,
+      TimeDelta,
+      UserPrincipalName,
+      DeletedByUser,
+      DeletedByIPAddress,
+      DeletedByApp,
+      CreatedByUser,
+      CreatedByIPAddress,
+      CreatedByApp,
+      Creation_AdditionalDetails,
+      Creation_InitiatedBy,
+      Creation_TargetResources,
+      Deletion_AdditionalDetails,
+      Deletion_InitiatedBy,
+      Deletion_TargetResources,
+      Description;

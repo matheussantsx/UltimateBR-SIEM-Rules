@@ -1,0 +1,51 @@
+title: "[Defender Endpoint] Exfiltracao para Servico Web - PowerShell"
+id: 809c629c-7160-414c-8470-adfba872aba7
+status: experimental
+description: |
+  This consulta Detecta potentially suspeito executions de time-related commands (tzutil.exe, w32tm.exe, net.exe, date.exe, time.exe) that used to consulta or synchronize system time. suspeito command-line arguments como /g, /s, /consulta, or /resync indicate adversarial reconnaissance or tentativas to manipulate time settings. It also highlights executions triggered by known malicioso parent processes (cmd.exe, powershell.exe, wscript.exe), que may suggest automated or malicioso activity.
+author: UltimateBR-SIEM-Rules
+date: 2025/04/07
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.exfiltration
+  - attack.persistence
+  - attack.t1614
+  - attack.t1567
+  - attack.t1547
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let exception_proccessFileName = dynamic(["rtkauduservice64.exe", "powermgrinst.exe", "QualysAgent.exe", "MicrosoftDependencyAgent.exe", "TaniumExecWrapper.exe", "TaniumClient.exe","gc_worker.exe", "Windows Defender", "Defender", "MDE", "AzureSecurityWindowsAgent", "Wrapper.ps1"]);
+  let exception_file = dynamic(["ack.ps1"]);
+  SecurityEvent
+  | where EventID == 4688 // Evento de criação de processo
+  | where NewProcessName has_any ("w32tm.exe", "net.exe", "date.exe", "time.exe", "tzutil.exe") // Comandos relacionados ao fuso horário e sincronização de horário
+  | extend IsSuspicious =
+  iff(CommandLine has_any ("/g", "/s", "/query", "/resync", "/set", "/get", "/status"), "True", "False") // Verifica argumentos que indicam consulta de informações
+  | where IsSuspicious == "True" // Filtra apenas execuções suspeitas
+  | extend IsMaliciousParent = iff(ParentProcessName in ("cmd.exe", "powershell.exe", "wscript.exe"), "True", "False")
+  | extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName) // Extrai o nome do processo pai
+  | where not(ParentProcessName has_any (exception_proccessFileName)) and not(CommandLine has_any (exception_proccessFileName)) and not(CommandLine has_any (exception_file)) //aplica exceções listadas
+  | summarize count() by Computer, AccountName, Account, NewProcessName, CommandLine, ParentProcessName, IsSuspicious, IsMaliciousParent

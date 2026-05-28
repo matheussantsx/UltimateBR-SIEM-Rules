@@ -1,0 +1,77 @@
+title: "[Orca Security] Reconhecimento de Infraestrutura Cloud"
+id: 20badb24-1a59-47a1-8eb8-11546a8c4b17
+status: experimental
+description: |
+  Monitora alertas de severidade Critica identificados pelo Orca Security sobre a postura de segurança do ambiente AWS (GuardDuty) <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/09/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.reconnaissance
+  - attack.defense_evasion
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.initial_access
+  - attack.execution
+  - attack.command_and_control
+  - attack.exfiltration
+  - attack.impact
+  - attack.t1580
+  - attack.t1595
+  - attack.t1078
+  - attack.t1203
+  - attack.t1059
+  - attack.t1098
+  - attack.t1562
+  - attack.t1027
+  - attack.t1071
+  - attack.t1041
+  - attack.t1485
+logsource:
+  product: orca
+  service: alerts
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'orca'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Orca Security | Produto: Orca Cloud Security
+# --------------------------------------------------------------
+kql: |
+  let OrcaExclusionList = toscalar(_GetWatchlist('<WATCHLIST_ORCAALERTID_CUSTOMIZAR>')
+      | summarize make_list(SearchKey));
+  OrcaAlerts_CL
+  | where alert_category_s == "Suspicious activity"
+  | where alert_id_s !in (OrcaExclusionList)
+  | where parse_json(alert_labels_s)[1] == "source: GuardDuty"
+  //| where cloud_provider_s == "aws"
+  | where risk_level_s contains "criti"
+  | project-reorder
+      TimeGenerated,
+      alert_id_s,
+      description_s,
+      details_s,
+      risk_level_s,
+      asset_tags_ambiente_s,
+      asset_tags__ambiente_s,
+      asset_category_s,
+      asset_name_s,
+      asset_unique_id_s,
+      asset_state_s,
+      cloud_provider_id_s,
+      recommendation_s,
+      account_name_s

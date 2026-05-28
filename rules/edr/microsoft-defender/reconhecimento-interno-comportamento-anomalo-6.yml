@@ -1,0 +1,79 @@
+title: "[Defender Endpoint] Reconhecimento Interno - Comportamento Anomalo"
+id: a51c57da-ce23-471a-afd7-7b5653fb049d
+status: experimental
+description: |
+  This consulta Detecta suspeito executions de common network discovery commands (ipconfig.exe, netstat, route, arp) with specific arguments (/all, -a, -r, /displaydns). These commands often used by adversaries to gather information about network configuration de a compromised system. consulta also highlights short-lived processes (under 30 seconds), que may indicate automated reconnaissance or script-based execution. Disabled in <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/08/29
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1016
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let exception_processes = dynamic(["rtkauduservice64.exe", "powermgrinst.exe", "qualysagent.exe", "microsoftdependencyagent.exe", "taniumexecwrapper.exe", "taniumclient.exe", "gc_worker.exe"]);
+  let exception_files_in_cli = dynamic(["ack.ps1"]);
+  
+  let ProcessCreationEvents = SecurityEvent
+  | where EventID == 4688
+  | where NewProcessName has_any ("ipconfig.exe", "ifconfig", "netstat.exe", "route.exe", "arp.exe")
+  | where CommandLine has_any ("/all", "-a", "-r", "/displaydns", "-an", "-ano", "-p", "-n")
+  | extend ParentProcessNameOnly = tolower(extract(@'([^\\]+)$', 1, ParentProcessName))
+  | extend NewProcessNameOnly = tolower(extract(@'([^\\]+)$', 1, NewProcessName))
+  | where ParentProcessNameOnly !in (exception_processes)
+      and NewProcessNameOnly !in (exception_processes)
+      and not(CommandLine has_any (exception_files_in_cli));
+  
+  let ProcessTerminationEvents = SecurityEvent
+  | where EventID == 4689
+  | project TerminationTime = TimeGenerated, TerminatedProcessId = ProcessId;
+  
+  let ShortLivedProcesses = ProcessCreationEvents
+  | join kind=inner (
+      ProcessTerminationEvents
+  ) on $left.NewProcessId == $right.TerminatedProcessId
+  | extend ProcessDurationSeconds = datetime_diff('second', TimeGenerated, TerminationTime)
+  | where ProcessDurationSeconds < 30;
+  
+  let RelatedUsersPerDevice = DeviceProcessEvents
+  | where isnotempty(AccountName)
+  | summarize LastInteraction = max(TimeGenerated) by AccountName, DeviceName
+  | summarize RelatedUsers = make_list(pack(AccountName, format_datetime(LastInteraction, 'yyyy-MM-dd HH:mm:ss')), 100) by DeviceName;
+  
+  ShortLivedProcesses
+  | join kind=leftouter (
+      RelatedUsersPerDevice
+  ) on $left.Computer == $right.DeviceName
+  | project
+      TimeGenerated,
+      Computer,
+      Account,
+      ParentProcessName,
+      NewProcessName,
+      CommandLine,
+      ProcessDurationSeconds,
+      RelatedUsers
+  | order by TimeGenerated desc
+  | limit 100

@@ -1,0 +1,59 @@
+title: "[Azure] Modificacao de Conta para Persistencia"
+id: 915a0ece-a9ba-4384-bc81-3923966ed264
+status: experimental
+description: |
+  Este caso de uso monitora todas as alterações realizadas nas configurações de métodos de autenticação dentro do Entra ID. Ele identifica a criação, modificação ou exclusão de configurações relacionadas à autenticação e gera um alerta caso a ação seja executada por um usuário não autorizado. Isso é essencial para prevenir possíveis ataques que visam enfraquecer ou contornar os mecanismos de autenticação da organização. <comentario removido na anonimizacao> <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let IdentityTeam = _GetWatchlist('<WATCHLIST_IDENTITYTEAM_CUSTOMIZAR>') | project user;
+  let DeviceInfo = 
+      IdentityLogonEvents
+      | where DeviceName != ""
+      | summarize userVistoEm = make_set(DeviceName, 5) by AccountUpn;
+  AuditLogs
+  //| where Category == "ApplicationManagement"
+  | where LoggedByService == "Authentication Methods"
+  | extend UsuarioAlterado = tostring(TargetResources[0].userPrincipalName),
+           AlteradoPor = tostring(InitiatedBy.user.userPrincipalName),
+           IPAddress = tostring(InitiatedBy.user.ipAddress)
+  | where AlteradoPor !in (IdentityTeam)
+  | where AdditionalDetails[0].value <> "Sailpoint - Integração API  (be536652-f448-413a-9e1c-f4ddedb016ab)"
+  | where ResultDescription <> "NoContent"
+  | where AlteradoPor != UsuarioAlterado
+  | mv-expand TargetResources
+  | extend modifiedProperties = TargetResources.modifiedProperties
+  | mv-expand modifiedProperties  
+  | extend PropertyName = tostring(modifiedProperties.displayName),
+           OldValue = tostring(modifiedProperties.oldValue),
+           NewValue = tostring(modifiedProperties.newValue)
+  | lookup kind=leftouter DeviceInfo on $left.AlteradoPor == $right.AccountUpn
+  | project-reorder TimeGenerated, UsuarioAlterado, AlteradoPor, IPAddress, OperationName, PropertyName, OldValue, NewValue, userVistoEm

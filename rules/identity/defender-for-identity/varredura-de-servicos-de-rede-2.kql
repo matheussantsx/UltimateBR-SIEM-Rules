@@ -1,0 +1,50 @@
+// ============================================================
+// [Defender for Identity] Varredura de Servicos de Rede
+// ============================================================
+//
+// Descricao:
+// “Network mapping reconnaissance (DNS)” in Microsoft Defender for Identity This alert indicates that a process or activity has been Identifica performing DNS consulta at a high frequency or with a suspeito pattern to discover services, hosts or devices within network. This behavior e characteristic de reconnaissance activities (initial phase de cyber attacks), como:. Network mapping by automated tools, enumeration de domain names (subdomains or internal servers), Searching for services to Identifica possible points de attack <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Identity (MDI)
+// Severidade:         Medium
+// MITRE Tactics:      Discovery
+// MITRE Techniques:   T1046, T1018
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  varredura-de-servicos-de-rede-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where AlertName == "Network mapping reconnaissance (DNS)"
+| extend EntitiesParsed = parse_json(Entities)
+| mv-expand EntitiesParsed
+| extend 
+    EntityId = tostring(EntitiesParsed.Id),
+    HostName = tostring(EntitiesParsed.HostName),
+    DnsDomain = tostring(EntitiesParsed.DnsDomain),
+    EntityType = tostring(EntitiesParsed.Type),
+    ShouldResolveIp = tostring(EntitiesParsed.ShouldResolveIp),
+    Tags = EntitiesParsed.Tags
+| mv-expand Tags
+| extend 
+    ProviderName = tostring(Tags.ProviderName),
+    TagId = tostring(Tags.TagId),
+    TagName = tostring(Tags.TagName),
+    TagType = tostring(Tags.TagType)
+| summarize
+    HostNames = make_list(HostName),
+    DnsDomains = make_list(DnsDomain),
+    EntityIds = make_list(EntityId),
+    EntityTypes = make_list(EntityType),
+    ShouldResolveIps = make_list(ShouldResolveIp),
+    Providers = make_list(ProviderName),
+    TagIds = make_list(TagId),
+    TagNames = make_list(TagName),
+    TagTypes = make_list(TagType)
+    by TimeGenerated, AlertName, AlertSeverity, Description
+| project 
+    TimeGenerated, AlertName, AlertSeverity, Description,
+    HostNames, DnsDomains, EntityIds, EntityTypes, ShouldResolveIps, Providers, TagIds, TagNames, TagTypes

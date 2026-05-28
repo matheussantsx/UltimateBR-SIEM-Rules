@@ -1,0 +1,61 @@
+title: "[AWS WAF] Atividade Suspeita - Geolocalizacao Anomala"
+id: 809a17c8-f04c-45bb-aa54-309cc9be06eb
+status: experimental
+description: |
+  Monitora de WAF "Geolocation" for ClientIP that e not from Brazil (BR) and US. It Alerta quando threshold (=>80) e exceeded, having "SourceIP" field as a parameter. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/11/26
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1499
+logsource:
+  product: aws
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'aws'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Amazon Web Services | Produto: AWS WAF
+# --------------------------------------------------------------
+kql: |
+  let intervalo_maximo = 1;
+  let ExceptionSubnetListIP = toscalar(_GetWatchlist('<WATCHLIST_EXCEPTIONSUBNETS_CUSTOMIZAR>')| summarize make_list(SearchKey));
+  AWS_WAF_LOGS_CL
+  | extend Country = httpRequest_country_s
+  | where action_s == "ALLOW"
+  | where httpRequest_headers_s has_any ("cld.<DOMINIO_INTERNO>","<DOMINIO_INTERNO>")
+  | where isnotempty(Country)
+  | where Country !in ("BR", "US", "-")
+  | mv-expand todynamic(httpRequest_headers_s)  // Expand the JSON array of headers
+  | extend headerElement = todynamic(httpRequest_headers_s)  // Convert each element to a dynamic object
+  | where headerElement.name == "nmidsessao" or headerElement.name has_any ("token")  // Filter for the header name "nmidsessao"
+  | extend SourceIP = httpRequest_clientIp_s
+  | where not(ipv4_is_in_any_range(tostring(SourceIP), ExceptionSubnetListIP))
+  | where not(ipv4_is_private(SourceIP))
+  | extend AuthToken = headerElement.value
+  | extend EventTime = event_time_t
+  | join kind= leftouter (
+  KongEvents_CL
+  | project TimeGenerated, client_ip_s, environment_s, request_method_s, request_url_s, request_path_s, response_status_d, Type
+  ) on $left.httpRequest_clientIp_s == $right.client_ip_s
+  | where request_path_s == httpRequest_uri_s
+  | extend time_diff = abs(datetime_diff('minute', TimeGenerated, TimeGenerated1))
+  | where intervalo_maximo >= time_diff
+  | where tostring(response_status_d) startswith "2"
+  | summarize FirstEvent = min(EventTime), LastEvent = max(EventTime), makeset(httpRequest_uri_s), makeset(action_s),makeset(tostring(httpRequest_headers_s)), Request=count() by SourceIP, Country, environment_s, bin(EventTime, 5m), tostring(AuthToken), client_ip_s, environment_s1, request_method_s, request_url_s, request_path_s, response_status_d
+  | where Request >= 80

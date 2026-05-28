@@ -1,0 +1,46 @@
+title: "[Defender MCAS] Possivel Exfiltracao por Canal C2"
+id: 34945c86-e840-4927-a93f-ccabe80a9e04
+status: experimental
+description: |
+  Detecta security alerts from Microsoft Cloud App Security (MCAS) indicating activity from a botnet-associated IPs address. This may suggest C2 comunicacao, credential theft, or malware infections. Investigate affected user conta and IPs address, correlate with other security events, and take mitigation actions como blocking IPs or resetting credentials if necessary. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/05
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.resource_development
+  - attack.command_and_control
+  - attack.t1041
+  - attack.t1071
+  - attack.t1584
+logsource:
+  product: m365
+  service: mcas
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Cloud Apps (MCAS)
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where ProviderName == "MCAS"  // Microsoft Cloud App Security alerts
+  | where AlertName has "Activity from a botnet-associated IP address"
+  | extend Account = tostring(parse_json(Entities)[0].Name),
+           IPAddress = tostring(parse_json(Entities)[1].Address)
+  | project TimeGenerated, AlertName, Account, IPAddress, CompromisedEntity, SystemAlertId, Description
+  | order by TimeGenerated desc

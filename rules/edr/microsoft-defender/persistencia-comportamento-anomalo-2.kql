@@ -1,0 +1,37 @@
+// ============================================================
+// [Defender Endpoint] Persistencia - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Monitora use de trap commands in shell scripts and interactive environments, commonly associados com signal handling and process control. It focuses on detecting suspeito usage patterns de shell commands (e.g., bash, sh, zsh) that leverage traps for signals like SIGINT and EXIT. malicioso actors may use these techniques to hide processes, persist in system, or bypass security controls. This rule helps Identifica potential tentativas to manipulate signal handling or control script execution flow for nefarious purposes. <comentario removido na anonimizacao> Revision Update: <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Low
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T0873
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  persistencia-comportamento-anomalo-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ExceptionCommandLine = _GetWatchlist('<WATCHLIST_PROCESSCOMMANDLINE_U733_CUSTOMIZAR>') | project SearchKey;
+DeviceProcessEvents
+| where FileName in ("bash", "sh", "dash", "zsh", "ksh") // Filtra shells comuns
+| where ProcessCommandLine has_any ("trap", "nohup", "SIGINT", "EXIT") // Verifica comandos relacionados a "trap"
+| extend TrapDetected = extract("trap\\s+[\"']?([^\"']+)[\"']?", 1, ProcessCommandLine) // Extrai o comando associado ao trap
+| where isnotempty(TrapDetected) // Apenas eventos com comando "trap"
+| where not(ProcessCommandLine has_any (ExceptionCommandLine))
+| extend SuspiciousSignal = extract("trap\\s+[\"']?.+?[\"']?\\s+([A-Z]+)", 1, ProcessCommandLine) // Extrai os sinais registrados
+| where SuspiciousSignal in ("SIGINT", "EXIT") // Foco em sinais críticos
+| summarize
+    EventCount = count(),
+    StartTime = min(TimeGenerated),
+    EndTime = max(TimeGenerated),
+    Devices = make_set(DeviceName),
+    Users = make_set(InitiatingProcessAccountName)
+    by ProcessCommandLine, FileName, TrapDetected, SuspiciousSignal
+| order by EventCount desc
+| project-reorder StartTime, EndTime, FileName, Devices, Users, TrapDetected, EventCount, ProcessCommandLine

@@ -1,0 +1,36 @@
+// ============================================================
+// [Imperva WAF] Atividade Suspeita - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// You do not have permissions to run this consulta. Try resetting alert rule by editing and saving it (without changing any settings). Request from unexpected countries - Detecta bem-sucedido connections coming from following countries Russia, North Korea and China whose IPs e encontrados em blacklists de OSINT sources in WAF imperva Creation Date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Imperva - Imperva WAF
+// Severidade:         High
+// MITRE Tactics:      Reconnaissance
+// MITRE Techniques:   T1589, T1592, T1595
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-geolocalizacao-anomala-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+//Detect successful connections from the following countries China, North Korea and Russia where IPs are blacklisted from OSINT sources
+let Tiempo_IoC = 14d;
+let bl_country = dynamic(["CN","KP","RU"]);
+let IOC_CSIRT = (ThreatIntelligenceIndicator
+| where isnotempty(NetworkIP)
+| summarize by NetworkIP);
+let <TOKEN_CLIENTE> = (workspace('LOG-SENTINEL-PRD-LATAM-<TOKEN_CLIENTE>').ThreatIntelligenceIndicator
+| where isnotempty( NetworkIP)
+| summarize by NetworkIP
+);
+ImpervaWAFCloud
+|where Country in (bl_country) and DvcAction startswith "REQ_PASSED"
+|where HttpStatusCode startswith "2"
+| extend IoC_in_MISP_CSIRT = iff((SrcIpAddr in (IOC_CSIRT)),"Yes","Not watched")
+| extend <TOKEN_CLIENTE> = iff((SrcIpAddr in (<TOKEN_CLIENTE>)),"Yes","Not watched")
+| where (<TOKEN_CLIENTE> == "Yes" or IoC_in_MISP_CSIRT == "Yes")
+| project TimeGenerated, EventProduct,Device_Action = DvcAction,MaliciusIP =SrcIpAddr, Country,City,IoC_in_MISP_CSIRT,<TOKEN_CLIENTE>, BrowserType,HttpStatusCode, UrlOriginal, DstIpAddr, DstDomainHostname, DstPortNumber,ClientApp

@@ -1,0 +1,74 @@
+title: "[Defender Endpoint] Execucao de Interpretador de Comandos / Script - PowerShell"
+id: 470a1478-4afb-482e-bab1-ae196e777661
+status: experimental
+description: |
+  base64 encoded commands - Encoding malicioso software e a technique used to obfuscate files from Detecta. Revision update: <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1059
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let Whitlist = dynamic([
+      "customer exception",
+      @"JgBjAGgAYwBwAC4AYwBvAG0AIAA2ADUAMAAwADEAIAA+ACAAJABuAHUAbABsAAoAaQBmACAAKAAkAFAAUwBWAGUAcgBzAGkAbwBuAFQAYQBiAGwAZQAuAFAAUwBWAGUAcgBzAGkAbwBuACAALQBsAHQAIABbAFYAZQByAHMAaQBvAG4AXQAiADMALgAwACIAKQAgAHsACgAnAHsAIgBmAGEAaQBsAGUAZAAiADoAdAByAHUAZQAsACIAbQBzAGcAIgA6ACIAQQBuAHMAaQBiAGwAZQAgAHIAZQBxAHUAaQByAGUAcwAgAFAAbwB3AGUAcgBTAGgAZQBsAGwAIAB2ADMALgAwACAAbwByACAAbgBlAHcAZQByACIAfQAnAAoAZQB4AGkAdAAgADEACgB9AAoAJABlAHgAZQBjAF8AdwByAGEAcABwAGUAcgBfAHMAdAByACAAPQAgACQAaQBuAHAAdQB0ACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcACgAkAHMAcABsAGkAdABfAHAAYQByAHQAcwAgAD0AIAAkAGUAeABlAGMAXwB3AHIAYQBwAHAAZQByAF8AcwB0AHIALgBTAHAAbABpAHQAKABAACgAIgBgADAAYAAwAGAAMABgADAAIgApACwAIAAyACwAIABbAFMAdAByAGkAbgBnAFMAcABsAGkAdABPAHAAdABpAG8AbgBzAF0AOgA6AFIAZQBtAG8AdgBlAEUAbQBwAHQAeQBFAG4AdAByAGkAZQBzACkACgBJAGYAIAAoAC0AbgBvAHQAIAAkAHMAcABsAGkAdABfAHAAYQByAHQAcwAuAEwAZQBuAGcAdABoACAALQBlAHEAIAAyACkAIAB7ACAAdABoAHIAbwB3ACAAIgBpAG4AdgBhAGwAaQBkACAAcABhAHkAbABvAGEAZAAiACAAfQAKAFMAZQB0AC0AVgBhAHIAaQBhAGIAbABlACAALQBOAGEAbQBlACAAagBzAG8AbgBfAHIAYQB3ACAALQBWAGEAbAB1AGUAIAAkAHMAcABsAGkAdABfAHAAYQByAHQAcwBbADEAXQAKACQAZQB4AGUAYwBfAHcAcgBhAHAAcABlAHIAIAA9ACAAWwBTAGMAcgBpAHAAdABCAGwAbwBjAGsAXQA6ADoAQwByAGUAYQB0AGUAKAAkAHMAcABsAGkAdABfAHAAYQByAHQAcwBbADAAXQApAAoAJgAkAGUAeABlAGMAXwB3AHIAYQBwAHAAZQByAA==",
+      @"UwB0AGEAcgB0ACAAIgBgACIAQwA6AFwAVQBzAGUAcgBzAFwAYQBkAG0ALQBvAGgAbwBsAGkAdgBlAGkAcgBhAFwARABvAHcAbgBsAG8AYQBkAHMAXABQAG8AbAB5AEwAZQBuAHMALQAxAC4AMQAuADIANgAuAG0AcwBpAGAAIgAiAA==",
+      @"UwB0AGEAcgB0ACAAIgBgACIAQwA6AFwAVQBzAGUAcgBzAFwAbQBtAGEAYwBoAGEAZABvAFwARABvAHcAbgBsAG8AYQBkAHMAXABQAG8AbAB5AEwAZQBuAHMALQAxAC4AMQAuADIANgAuAG0AcwBpAGAAIgAiAA",
+      @"JAAoAEcAZQB0AC0AQwBpAG0ASQBuAHMAdABhAG4AYwBlACAALQBOAGEAbQBlAHMAcABhAGMAZQAgACcAcgBvAG8AdABcAGMAaQBtAHYAMgAnACAALQBRAHUAZQByAHkAIAAnAFMARQBMAEUAQwBUACAAVABhAGcAIABGAFIATwBNACAAVwBpAG4AMwAyAF8AUwB5AHMAdABlAG0ARQBuAGMAbABvAHMAdQByAGUAIABXAEgARQBSAEUAIABTAE0AQgBJAE8AUwBBAHMAcwBlAHQAVABhAGcAIAA9ACAAJwAnADcANwA4ADMALQA3ADAAOAA0AC0AMwAyADYANQAtADkAMAA4ADUALQA4ADIANgA5AC0AMwAyADgANgAtADcANwAnACcAJwApAA" //<TICKET_ID>
+      ]);
+  DeviceEvents
+  | where InitiatingProcessFileName has_any ("cmd.exe", "powerShell.exe")
+  | where string_size(InitiatingProcessCommandLine) >= 30    // get rid of CommandLine that is too short.
+  | extend Evil_Base64 = extract(@'\s+([A-Za-z0-9+/]{20}\S+$)', 1, (InitiatingProcessCommandLine))
+  | where Evil_Base64 != ""
+  | where not (Evil_Base64 has_any (Whitlist))
+  | extend decoded_command = base64_decode_tostring(Evil_Base64)
+  | where decoded_command != ""
+  | where InitiatingProcessParentFileName !contains "Poly"
+  | where InitiatingProcessParentFileName !contains "Microsoft.Management.Services.CloudManagedDesktop.Agent"
+  | where InitiatingProcessParentFileName !contains "Code.exe"
+  | where InitiatingProcessParentFileName !contains "node.exe"
+  | where InitiatingProcessParentFileName !contains "CcmExec.exe"
+  | where InitiatingProcessParentFileName !contains "TaniumClient.exe"
+  | where InitiatingProcessCommandLine !contains "Windows Defender Advanced Threat Protection"
+  | where InitiatingProcessAccountName <> "app-uansible" and DeviceName contains "sap.<DOMINIO_INTERNO>" // <TICKET_ID>/<TICKET_ID>
+  | project
+      TimeGenerated,
+      ActionType,
+      AdditionalFields,
+      Evil_Base64,
+      decoded_command,
+      DeviceName,
+      InitiatingProcessAccountName,
+      InitiatingProcessAccountUpn,
+      InitiatingProcessCommandLine,
+      InitiatingProcessFileName,
+      InitiatingProcessId,
+      InitiatingProcessParentFileName,
+      InitiatingProcessSHA256,
+      RemoteUrl,
+      Type

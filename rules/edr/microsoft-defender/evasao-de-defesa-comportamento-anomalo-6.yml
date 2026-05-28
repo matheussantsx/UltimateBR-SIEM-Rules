@@ -1,0 +1,49 @@
+title: "[Defender Endpoint] Evasao de Defesa - Comportamento Anomalo"
+id: 51bc216e-e158-48ff-bc88-47f9f8eff712
+status: experimental
+description: |
+  Detecta misuse de accessibility features for privilege escalation.
+author: UltimateBR-SIEM-Rules
+date: 2025/08/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1202
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Defender for Endpoint (Sysmon-equivalent)
+# --------------------------------------------------------------
+kql: |
+  DeviceProcessEvents
+  | where FileName in ("sethc.exe", "utilman.exe", "osk.exe", "Magnify.exe", "Narrator.exe")
+  | where FolderPath startswith "C:\\Windows\\System32"
+  | extend FileHash = SHA256
+  | extend ExpectedHash = case(
+      FileName == "sethc.exe" and FileHash in ("bd55dce918ad14113da43ed723bdcea2c9f48714887742bcde381036d95d874c", "1d5ccd6d91c3787b4eab4d2e230dbf2381db50edd6a88020358412fedb4d8312"), FileHash,
+      FileName == "utilman.exe", "d014d69411ac8ebf89bd2b43014ceb2afbafa1275c085d0445a8bc982f8c3cc8",
+      FileName == "osk.exe", "7F2739FB27DF78151C11C8CE23BF8396A690DD958AEC2005655D14EE963AFC95",
+      FileName == "Magnify.exe" and FileHash in ( "31282bb29a915efe0af89451e8dca7ba7e8e571a98be2b47b8370e3d96226f71", "b98361305b8edca16c229497b7edbd1c9709ef55972e052c92874c75799852f8"), FileHash,
+      FileName == "Narrator.exe", "485D6246C6C41E04FC4A59EF7DCB30032513220A29A5F3D93CECBE9D6578F37D",
+      "UNKNOWN"
+  )
+  | where FileHash != ExpectedHash
+  | project TimeGenerated, FileName, FolderPath, FileHash, ExpectedHash, InitiatingProcessFileName, InitiatingProcessAccountName, DeviceName, AccountName, ProcessCommandLine

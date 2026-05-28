@@ -1,0 +1,31 @@
+// ============================================================
+// [Defender Endpoint] Persistencia em Auto-Start - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta Identifica potentially malicioso modifications to Windows Registry keys (HKLM\Software\Microsoft\Windows\CurrentVersion\Run, HKCU\Software\Microsoft\Windows\CurrentVersion\Run) and Startup folders. These locations frequently abused by adversaries to achieve persistence by configuring automatic execution de malicioso payloads during system startup. consulta focuses on processes (reg.exe, regedit.exe, powershell.exe) executing suspeito commands (add, create, set) and highlights short-lived processes (under 60 seconds), que pode indicar automated activity or malicioso intent.
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1547
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  persistencia-em-auto-start-powershell.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where EventID == 4688  // Evento de criação de processo
+| where NewProcessName has_any ("reg.exe", "regedit.exe", "powershell.exe")  // Ferramentas que podem modificar o Registro
+| where CommandLine has_any ("HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "\\Startup")  // Chaves e pastas de execução automática
+| extend IsSuspicious = iff(CommandLine has_any ("add", "create", "set"), "True", "False")  // Detecta ações suspeitas
+| where IsSuspicious == "True"
+| extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+| summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName
+| extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+| where Duration < 60  // Detecta ações rápidas, indicativo de automação
+| order by LastSeen desc
+| limit 50

@@ -1,0 +1,55 @@
+title: "[Azure] Modificacao de Conta para Persistencia"
+id: 7f5c5675-668f-4fba-9476-64e2e97ce5f7
+status: experimental
+description: |
+  Este caso de uso monitora todas as alterações realizadas em Grupos de Recursos no ambiente. Ele identifica a criação, modificação ou exclusão desses grupos e gera um alerta caso a ação seja executada por um usuário não autorizado. Esse monitoramento é essencial para evitar mudanças não planejadas que possam impactar a governança, segurança e disponibilidade dos recursos na organização. <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.impact
+  - attack.t1098
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let DeviceInfo = 
+      IdentityLogonEvents
+      | where DeviceName != ""
+      | summarize userVistoEm = make_set(DeviceName, 5) by AccountUpn;
+  AzureActivity
+  | where Category == "Administrative"
+  | where OperationName in ("Create Resource Group", "Delete Resource Group", "Update Resource Group")
+  | extend PoliticaAlterada = tostring(Resource),
+           AlteradoPor = tostring(Caller),
+           IPAddress = tostring(CallerIpAddress)
+  | where AlteradoPor !in ("<USUARIO@DOMINIO>",  
+                           "<USUARIO@DOMINIO>",
+                           "<USUARIO@DOMINIO>", 
+                           "<USUARIO@DOMINIO>")
+  | extend AuthorizationParsed = parse_json(Authorization)
+  | extend Action = tostring(AuthorizationParsed.action),
+           Scope = tostring(AuthorizationParsed.scope)
+  | lookup kind=leftouter DeviceInfo on $left.AlteradoPor == $right.AccountUpn
+  | project TimeGenerated, PoliticaAlterada, AlteradoPor, IPAddress, OperationName, Action, Scope, userVistoEm

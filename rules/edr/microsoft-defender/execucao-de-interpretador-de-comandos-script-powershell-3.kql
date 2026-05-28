@@ -1,0 +1,62 @@
+// ============================================================
+// [Defender Endpoint] Execucao de Interpretador de Comandos / Script - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta Identifica potentially malicioso executions de powershell.exe with suspeito command-line arguments, como -EncodedCommand, -exec bypass, -nop, or -WindowStyle Hidden. These arguments commonly used by adversaries to bypass security controls, execute encoded payloads, or hide malicioso activity. consulta also highlights executions triggered by known malicioso parent processes (cmd.exe, mshta.exe, or rundll32.exe) and focuses on short-lived processes (under 60 seconds), que indicative de automated or malicioso behavior.
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1059
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script-powershell-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let exception_proccessFileName = dynamic(["rtkauduservice64.exe", "powermgrinst.exe", "QualysAgent.exe", "MicrosoftDependencyAgent.exe", "TaniumExecWrapper.exe", "TaniumClient.exe", "gc_worker.exe", "Windows Defender", "Defender", "MDE", "AzureSecurityWindowsAgent", "Wrapper.ps1", "TaniumCX.exe", "Microsoft.Management.Services.IntuneWindowsAgent.exe", "CcmExec.exe", "dlpxrunas", "Update_Tanium.cmd"]);
+let exception_file = dynamic(["ack.ps1", "C:\\Program Files\\Amazon\\WorkSpacesConfig\\Scripts", "Remediate_Status_SMBV1.ps1"]);
+let exception_folderPath = dynamic(["C:\\Program Files (x86)\\Tanium\\Tanium Client", "c:\\program files\\amazon\\ec2launch", "C:\\TEMP\\Tanium\\"]);
+DeviceProcessEvents
+| where ActionType == 'ProcessCreated'  // Evento de criação de processo
+| where FileName has_any ("powershell.exe", "cscript.exe", "wscript.exe", "cmd.exe", "bash", "python") or InitiatingProcessFileName has_any ("powershell.exe", "cscript.exe", "wscript.exe", "cmd.exe", "bash", "python")// Comandos relacionados a scripts
+| extend IsSuspicious =
+    iff(ProcessCommandLine has_any ("-enc", "-EncodedCommand", "-exec bypass", "-nop", "-NoProfile", "/bypass", "/E:javascript", "-w hidden", "-WindowStyle Hidden"), "True", iff(InitiatingProcessCommandLine has_any ("-enc", "-EncodedCommand", "-exec bypass", "-nop", "-NoProfile", "/bypass", "/E:javascript", "-w hidden", "-WindowStyle Hidden"), "True", "False"))
+| where IsSuspicious == "True"  // Filtra execuções suspeitas baseadas em argumentos
+| where not(InitiatingProcessParentFileName has_any (exception_proccessFileName))
+    and not(ProcessCommandLine has_any (exception_proccessFileName, exception_file))
+    and not(InitiatingProcessCommandLine has_any (exception_proccessFileName, exception_file))
+    and not(FolderPath has_any (exception_folderPath))
+    and not(InitiatingProcessFolderPath has_any (exception_folderPath))
+| extend IsSuspiciousParent = iff(InitiatingProcessParentFileName has_any ("explorer.exe", "cmd.exe", "mshta.exe", "powershell.exe", "rundll32.exe"), "True", "False")
+| where IsSuspiciousParent == "True"  // Destaca execuções originadas de pais suspeitos
+| where tolower(ProcessCommandLine) !in ("powershell.exe  -noninteractive -noprofile -executionpolicy bypass -file -", "cmd.exe  /c c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe -noninteractive -noprofile -executionpolicy bypass -file -")
+    and AccountDomain == 'autoridade nt'
+    and AccountName == 'sistema' // exclusão de processos legitimos de sistema
+| where InitiatingProcessCommandLine !in ("wmiprvse.exe -Embedding")
+| summarize
+    Count = count(),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated),
+    ProcessCommandLine = make_set(ProcessCommandLine),
+    InitiatingProcessCommandLine = make_set(InitiatingProcessCommandLine)
+    //InitiatingProcessParentFilePath = make_set(tolower(InitiatingProcessParentFilePath))
+    by
+    Account = strcat(AccountDomain, '\\', AccountName),
+    DeviceName,
+    FolderPath,
+    //ProcessCommandLine,
+    //ProcessId,
+    InitiatingAccount = strcat(InitiatingProcessAccountDomain, '\\', InitiatingProcessAccountName),
+    InitiatingProcessFolderPath,
+    //InitiatingProcessCommandLine,
+    //InitiatingProcessId,
+    InitiatingProcessParentFileName,
+    //InitiatingProcessParentId,
+    IsSuspiciousParent
+| extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+| where Duration < 60  // Detecta execuções rápidas, indicativo de automação
+| order by LastSeen desc

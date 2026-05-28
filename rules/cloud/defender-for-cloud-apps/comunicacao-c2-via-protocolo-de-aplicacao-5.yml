@@ -1,0 +1,46 @@
+title: "[Defender MCAS] Comunicacao C2 via Protocolo de Aplicacao"
+id: 6197be50-a28b-4f88-a9c7-39a138807009
+status: experimental
+description: |
+  This rule Detecta and alerts on high-volume upload activities flagged by Microsoft Cloud App Security (MCAS). It specifically Procura por alerts named "Novo aplicativo de alto volume de upload", que indicate that a user e uploading an unusually large amount de data to a cloud application. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/05
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.command_and_control
+  - attack.t1071
+  - attack.t1567
+  - attack.t1537
+logsource:
+  product: m365
+  service: mcas
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Defender for Cloud Apps (MCAS)
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where ProviderName == "MCAS"  // Microsoft Cloud App Security alerts
+  | where AlertName has "Novo aplicativo de alto volume de upload"
+  | where Status == "New"
+  | extend AppName = tostring(parse_json(Entities)[0].Name),
+           AppId = tostring(parse_json(Entities)[0].AppId)
+  | order by TimeGenerated desc
+  | project-away DisplayName,SystemAlertId,VendorOriginalId,ProcessingEndTime,Tactics,Type

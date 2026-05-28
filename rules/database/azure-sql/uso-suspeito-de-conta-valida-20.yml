@@ -1,0 +1,58 @@
+title: "[Azure SQL] Uso Suspeito de Conta Valida"
+id: 1325953f-9391-4094-ad15-f612cff78dc3
+status: experimental
+description: |
+  Monitora SQL audit logs for improper or unauthorized actions performed by administrative contas (DatabaseAdmins) on database servers, excluding known development environments. It Detecta potentially malicioso activities como changes to schema, object manipulation, or unauthorized access tentativas by specific admin usuarios. Revision update: <TICKET_ID> <TICKET_ID> Playbook for this use-case can found here: <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/11/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.privilege_escalation
+  - attack.credential_access
+  - attack.impact
+  - attack.t1078
+  - attack.t1548
+  - attack.t1003
+  - attack.t1565
+logsource:
+  product: azure
+  service: sql
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Azure SQL / SQL Audit
+# --------------------------------------------------------------
+kql: |
+  let DBAdmins = (_GetWatchlist('<WATCHLIST_DATABASEADMINS_CUSTOMIZAR>') | project SearchKey);
+  WindowsEvent
+  | extend EventDataString = tostring(EventData)
+  | extend EventTime = extract(@"event_time:(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", 1, EventDataString)
+  | extend ActionID = extract(@"action_id:([^\s]+)", 1, EventDataString)
+  | extend ServerPrincipalId = extract(@"server_principal_id:([^\s]+)", 1, EventDataString)
+  | extend PrincipalId = extract(@"principal_id:([^\s]+)", 1, EventDataString)
+  | extend ObjectName = extract(@"object_name:([^\s]+)", 1, EventDataString)
+  | extend Statement = extract(@"statement:([^\s]+)", 1, EventDataString)
+  | extend ServerInstanceName = extract(@"server_instance_name:([^\s]+)", 1, EventDataString)
+  | extend SchemaName = extract(@"schema_name:([^\s]+)", 1, EventDataString)
+  | extend ServerPrincipalName = extract(@"server_principal_name:([^\s]+)", 1, EventDataString)
+  | extend DatabaseName = extract(@"database_name:([^\s]+)", 1, EventDataString)
+  | where ServerPrincipalName has_any (DBAdmins) // LISTA DE DBADMINS QUE NÃO PODEM REALIZAR OPERAÇÕES
+  | where not(ServerInstanceName has ("SISAB051H\\\\DESENV")) // DESCONSIDERAR ESTA INSTÂNCIA DE TESTE
+  | project-away EventDataString
+  | project TimeGenerated, EventTime, DatabaseAdmin = ServerPrincipalName,ServerInstanceName, ActionID, Statement, DatabaseName, ServerPrincipalId, PrincipalId, ObjectName, Computer

@@ -1,0 +1,69 @@
+// ============================================================
+// [Correlacao] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// It e possible that a disabled user conta e compromised and another conta on same IPs e used to perform operations that not typical for that user. consulta filters SigninLogs for entries onde ResultType e indicates a disabled conta and TimeGenerated e within a defined time range. It then summarizes these entries by IPAddress and AppId, calculating various statistics como numero de login tentativas, distinct UPNs, App IDs etc and joins these results with another set de results from SigninLogs, filtering for entries with less than normal numero de bem-sucedido sign-ins. It then filters out entries onde there were no bem-sucedido sign-ins or onde bem-sucedido sign-ins did not occur within same lookback period as falho sign-ins, later projecting relevant fields by count de login tentativas, and expands set de bem-sucedido sign-ins into individual events. Finally, it joins these results with entries from OfficeActivity onde certain operations deemed rare and high risk have been performed, ensuring their occurrance within a certain time range de bem-sucedido sign-ins. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Correlacao Customizada
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, Persistence, Collection
+// MITRE Techniques:   T1078, T1098, T1114
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    8 dia(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-26.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let threshold = 100;
+let timeRange = ago(7d);
+let timeBuffer = 1;
+SigninLogs 
+| where TimeGenerated > timeRange
+| where ResultType == "50057" 
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), disabledAccountLoginAttempts = count(), 
+disabledAccountsTargeted = dcount(UserPrincipalName), applicationsTargeted = dcount(AppDisplayName), disabledAccountSet = make_set(UserPrincipalName), 
+applicationSet = make_set(AppDisplayName) by IPAddress, AppId
+| order by disabledAccountLoginAttempts desc
+| join kind=inner (
+    // IPs are considered suspicious - and any related successful sign-ins are detected
+    SigninLogs
+    | where TimeGenerated > timeRange
+    | where ResultType == 0
+    | summarize successSigninStart = min(TimeGenerated), successSigninEnd = max(TimeGenerated), successfulAccountSigninCount = dcount(UserPrincipalName), successfulAccountSigninSet = make_set(UserPrincipalName, 15) by IPAddress
+    // Assume IPs associated with sign-ins from 100+ distinct user accounts are safe
+    | where successfulAccountSigninCount < threshold
+) on IPAddress  
+// IPs where attempts to authenticate as disabled user accounts originated, and had a non-zero success rate for some other account
+| where successfulAccountSigninCount != 0
+// Successful Account Signins occur within the same lookback period as the failed 
+| extend SuccessBeforeFailure = iff(successSigninStart >= StartTime and successSigninEnd <= EndTime, true, false)  
+| project StartTime, EndTime, IPAddress, disabledAccountLoginAttempts, disabledAccountsTargeted, disabledAccountSet, applicationSet, 
+successfulAccountSigninCount, successfulAccountSigninSet, successSigninStart, successSigninEnd, AppId
+| order by disabledAccountLoginAttempts
+// Break up the string of Succesfully signed into accounts into individual events
+| mvexpand successfulAccountSigninSet
+| extend JoinedOnIp = IPAddress
+| join kind = inner (
+      OfficeActivity
+    | where TimeGenerated > timeRange
+    | where Operation in~ ( "Add-MailboxPermission", "Add-MailboxFolderPermission", "Set-Mailbox", "New-ManagementRoleAssignment", "New-InboxRule", "Set-InboxRule", "Set-TransportRule") and not(UserId has_any ('NT AUTHORITY\\SYSTEM (Microsoft.Exchange.ServiceHost)', 'NT AUTHORITY\\SYSTEM (w3wp)', 'devilfish-applicationaccount'))
+    // Remove port from the end of the IP and/or square brackets around IP, if they exist 
+    | extend JoinedOnIp = case(
+      ClientIP matches regex @'\[((25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?)\]-\d{1,5}', tostring(extract('\\[([0-9]+\\.[0-9]+\\.[0-9]+)\\]-[0-9]+', 1, ClientIP)),
+      ClientIP matches regex @'\[((25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?)\]', tostring(extract('\\[([0-9]+\\.[0-9]+\\.[0-9]+)\\]', 1, ClientIP)),  
+      ClientIP matches regex @'(((25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?))-\d{1,5}', tostring(extract('([0-9]+\\.[0-9]+\\.[0-9]+)-[0-9]+', 1, ClientIP)),
+      ClientIP matches regex @'((25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]2[0-4][0-9]|[01]?[0-9][0-9]?)', ClientIP,       
+      ClientIP matches regex @'\[((?:[0-9a-fA-F]{1,4}::?){1,8}[0-9a-fA-F]{1,4}|\d{1,3}(?:\.\d{1,3}){3})\]-\d{1,5}', tostring(extract('\\[((?:[0-9a-fA-F]{1,4}::?){1,8}[0-9a-fA-F]{1,4}|\\d{1,3}(?:\\.\\d{1,3}){3})\\]-[0-9]+', 1, ClientIP)),
+      ClientIP matches regex @'\[((?:[0-9a-fA-F]{1,4}::?){1,8}[0-9a-fA-F]{1,4}|\d{1,3}(?:\.\d{1,3}){3})\]', tostring(extract('\\[((?:[0-9a-fA-F]{1,4}::?){1,8}[0-9a-fA-F]{1,4}|\\d{1,3}(?:\\.\\d{1,3}){3})\\]', 1, ClientIP)),  
+      ClientIP matches regex @'((?:[0-9a-fA-F]{1,4}::?){1,8}[0-9a-fA-F]{1,4}|\d{1,3}(?:\.\d{1,3}){3})-\d{1,5}', tostring(extract('((?:[0-9a-fA-F]{1,4}::?){1,8}[0-9a-fA-F]{1,4}|\\d{1,3}(?:\\.\\d{1,3}){3})-[0-9]+', 1, ClientIP)),
+      ClientIP matches regex @'((?:[0-9a-fA-F]{1,4}::?){1,8}[0-9a-fA-F]{1,4}|\d{1,3}(?:\.\d{1,3}){3})', ClientIP,
+      "")
+    | where isnotempty(JoinedOnIp)
+    | extend OfficeTimeStamp = ElevationTime, UserPrincipalName = UserId
+) on JoinedOnIp
+// Rare and risky operations only happen within a certain time range of the successful sign-in
+| where OfficeTimeStamp >= successSigninStart and datetime_diff('day', OfficeTimeStamp, successSigninEnd) <= timeBuffer
+| extend AccountName = tostring(split(UserPrincipalName, "@")[0]), AccountUPNSuffix = tostring(split(UserPrincipalName, "@")[1])

@@ -1,0 +1,46 @@
+title: "[Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload)"
+id: 65e6b4fb-df6f-4d93-afb9-e096111bb6b5
+status: experimental
+description: |
+  Detecta executable file download on events using EDR. Revision update: <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1204
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where AlertType == 'WindowsDefenderAtp'
+  | where Entities has "DownloadFile"
+  | extend Arquivobase = extract('\\x44\\x6F\\x77\\x6E\\x6C\\x6F\\x61\\x64\\x46\\x69\\x6C\\x65\\x28\\x27([^\\x27]+)', 1, Entities)
+  | extend Arquivo = extract('([A-Za-z0-9.]+$)', 1, Arquivobase)
+  | extend Ext = extract('([A-Za-z]+$)', 1, Arquivo)
+  | where Arquivo has_any (".exe", ".msi", ".bat", ".cmd", ".com", ".sh", ".elf")
+  | extend User = extract('\\x4E\\x61\\x6D\\x65\\x22\\x3A\\x22([^\\x22]+)', 1, Entities)
+  | extend Nome = extract('\\x44\\x69\\x73\\x70\\x6C\\x61\\x79\\x4E\\x61\\x6D\\x65\\x22\\x3A\\x22([^\\x22]+)', 1, Entities)
+  | extend Nome = extract('\\x55\\x73\\x65\\x72\\x50\\x72\\x69\\x6E\\x63\\x69\\x70\\x61\\x6C\\x4E\\x61\\x6D\\x65\\x22\\x3A\\x22([^\\x22]+)', 1, Entities)
+  | project TimeGenerated, CompromisedEntity, User, Nome, Ext, Arquivo, AlertLink, AlertName

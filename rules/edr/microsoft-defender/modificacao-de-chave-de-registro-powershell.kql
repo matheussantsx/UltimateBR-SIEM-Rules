@@ -1,0 +1,37 @@
+// ============================================================
+// [Defender Endpoint] Modificacao de Chave de Registro - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta Identifica registry modifications related to paths known to adversaries in order to maintain persistence on system. Registry Modification technique (T1112) allows scripts or binaries to configured for automatic execution after reboots or during user login. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion
+// MITRE Techniques:   T1112
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  modificacao-de-chave-de-registro-powershell.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Detecção avançada de persistência através de modificações no registro
+DeviceRegistryEvents
+| where ActionType in ("RegistryValueSet", "RegistryKeyModified") // Filtra eventos de modificação do registro
+| where RegistryKey startswith @"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run" 
+    or RegistryKey startswith @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run" 
+    or RegistryKey startswith @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services"
+| extend SuspiciousValue = iff(RegistryValueData has_any ("cmd.exe", "powershell.exe", ".bat", ".vbs", "regsvr32", "wscript", "cscript"), true, false)
+| where RegistryValueName !in ("Delete Cached Standalone Update Binary", "Delete Cached Update Binary")
+| where SuspiciousValue == true
+| project
+    TimeGenerated,
+    DeviceName,
+    RegistryKey,
+    RegistryValueName,
+    RegistryValueData,
+    InitiatingProcessAccountName,
+    InitiatingProcessCommandLine
+| order by TimeGenerated desc

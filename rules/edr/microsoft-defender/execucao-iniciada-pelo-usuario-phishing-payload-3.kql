@@ -1,0 +1,113 @@
+// ============================================================
+// [Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload)
+// ============================================================
+//
+// Descricao:
+// Alerts when a malware was Detecta and blocked, but file was not deleted. Revision update: <TICKET_ID> <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Execution, Impact
+// MITRE Techniques:   T1204, T1203, T1486
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Step 1: Fetch detection events related to antivirus detections in the last 1 day
+let Detection = DeviceEvents
+    | where ActionType contains "AntivirusDetection" // Look for events related to antivirus detections
+    | extend 
+        // Extract useful fields from AdditionalFields
+        ThreatName = AdditionalFields.ThreatName,
+        WasExecutingWhileDetected = AdditionalFields.WasExecutingWhileDetected,
+        WasRemediated = AdditionalFields.WasRemediated,
+        ReportSource = AdditionalFields.ReportSource,
+        ResourceSchema = AdditionalFields.ResourceSchema,
+        DetectionGuid = AdditionalFields.DetectionGuid,
+        ContainerData = AdditionalFields.Container,
+        ThreatHash = MD5, // Use MD5 field as ThreatHash
+        ThreatSha = SHA1 // Use SHA1 field as ThreatSha
+    | where WasRemediated == true // Focus only on detections that have been remediated
+    | where FileName !in ("SEGP0007.exe", "segp1521.exe", "SEGP1521.exe") //<TICKET_ID> arquivos SEGbr sao legitimos
+    | project
+        // Project the required fields
+        TimeGenerated, // Event timestamp
+        DeviceName,    // Name of the affected device
+        DeviceId,      // Unique ID of the device
+        ThreatName,    // Name of the detected threat
+        WasRemediated, // Was the threat remediated?
+        WasExecutingWhileDetected, // Was the threat executing when detected?
+        ReportSource,  // Source of the detection report
+        DetectionGuid, // Unique detection identifier
+        FolderPath,    // File folder path
+        FileName,      // File name of the detected threat
+        InitiatingProcessFileName, // The process that initiated the detection
+        InitiatingProcessCommandLine, // Command line used by the initiating process
+        ThreatHash,    // MD5 hash of the detected threat
+        InitiatingProcessAccountName, // Account name of the process initiator
+        InitiatingProcessAccountDomain, // Domain of the process initiator
+        ActionType,    // Action taken by the antivirus
+        ContainerData, // Container-related data (if applicable)
+        ThreatSha,     // SHA1 hash of the detected threat
+        MachineGroup,  // Group to which the machine belongs
+        ReportId,      // Unique report ID
+        InitiatingProcessAccountSid; // SID of the process initiator
+// Step 2: Fetch file events from DeviceFileEvents, focusing on recent activity
+let FileIdentification = DeviceFileEvents
+    | project
+        // Project relevant fields for file identification
+        TimeGenerated,  // Event timestamp
+        ActionType,     // Action type for the file event
+        DeviceName,     // Device name where the file event occurred
+        MachineGroup,   // Group of the machine
+        FileName,       // File name for the event
+        FolderPath,     // Folder path of the file event
+        InitiatingProcessAccountName, // Account that initiated the process
+        InitiatingProcessCommandLine, // Command line used for file action
+        InitiatingProcessFileName,    // Process responsible for the file action
+        InitiatingProcessFolderPath;  // Folder path of the process
+// Step 3: Join the detections and file events based on FileName and DeviceName
+let FileDeleted = Detection
+    | join kind=innerunique (
+        FileIdentification
+        | project 
+            FileName,        // No need to alias here, just include it as is
+            DeviceName,      // No need to alias here either
+            ActionType,      // Keep the original field name
+            FolderPath       // Keep the original field name
+        )
+        on $left.FileName == $right.FileName and $left.DeviceName == $right.DeviceName // Join based on matching file and device names
+    | project
+        // Project relevant fields after the join, using distinct names for clarity
+        TimeGenerated,               // Timestamp from Detection
+        ActionType1, // Renamed to FileActionType
+        FileName,                     // Keep original FileName
+        InitiatingProcessAccountName,
+        InitiatingProcessCommandLine, 
+        DeviceName,                   // Keep original DeviceName
+        ThreatName,                   // Threat name from Detection
+        ThreatSha,                    // SHA1 hash from Detection
+        ThreatHash,                   // MD5 hash from Detection
+        FolderPath, // Rename FolderPath from Detection to DetectionFolderPath
+        FolderPath1; // Rename FolderPath from FileIdentification to FileFolderPath
+// Step 4: Filter out cases where the action is file deletion and exclude specific file names
+FileDeleted
+| where ActionType1 !contains "FileDeleted" // Exclude events where files were deleted
+| where FileName !contains "7z.exe"            // Exclude specific file name (7z.exe)
+| summarize count()
+    by
+    // Summarize results based on key attributes
+    FileActionType = ActionType1,         // Action type from FileIdentification
+    FileName,               // File name from Detection
+    TimeGenerated,          // Event timestamp
+    DeviceName,             // Device name from Detection
+    tostring(ThreatName),             // Convert ThreatName to string for summarization
+    ThreatSha,              // SHA1 hash of the detected threat
+    ThreatHash,             // MD5 hash of the detected threat
+    AccountName = InitiatingProcessAccountName, 
+    CommandLine = InitiatingProcessCommandLine,
+    FileFolderPath = FolderPath1;         // Folder path from FileIdentification

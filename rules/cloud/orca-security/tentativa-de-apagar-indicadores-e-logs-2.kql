@@ -1,0 +1,40 @@
+// ============================================================
+// [Orca Security] Tentativa de Apagar Indicadores e Logs
+// ============================================================
+//
+// Descricao:
+// Detecta medium-severity alerts related to "file changes on AWS contas," specifically within PCI contas, as reported by Orca Security. These alerts triggered when unauthorized or unexpected modifications Detecta in critical files, potentially indicating malicioso activity, misconfigurations, or policy violations within cloud environment. This use case parses essential information from alert entities, including AWS conta name, resource identifiers (como hostname and VM ID), Orca risk score, asset tags, and metadata. It also retrieves contextual details como type de file change, asset state, and associated recommendations to support further investigation and remediation. <TICKET_ID>
+//
+// Provider:           Orca Security - Orca Cloud Security
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion, Impact
+// MITRE Techniques:   T1630, T1070, T1565
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  tentativa-de-apagar-indicadores-e-logs-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+OrcaAlerts_CL
+| where description_s == "File Integrity"
+| where account_name_s == "<TOKEN_CLIENTE> PCI"
+| where risk_level_s == "medium"
+| project 
+    TimeGenerated,
+    time_t,
+    asset_hostname_s,
+    vm_id_s,
+    orca_score_d,
+    asset_tags_info_list_s,
+    asset_name_s,
+    asset_type_s,
+    asset_state_s,
+    status_s,
+    risk_level_s,
+    description_s,
+    details_s,
+    recommendation_s,
+    account_name_s,
+    findings_s

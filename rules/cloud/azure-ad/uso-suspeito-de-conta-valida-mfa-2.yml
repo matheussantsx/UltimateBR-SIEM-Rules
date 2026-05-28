@@ -1,0 +1,55 @@
+title: "[Entra ID] Uso Suspeito de Conta Valida - MFA"
+id: 1e3a348f-001f-43b2-9872-fccf4a578492
+status: experimental
+description: |
+  Correlate IPs blocked by a Cisco firewall appliance with bem-sucedido Azure Active Directory signins. Because IPs was blocked by firewall, that same IPs logging on successfully to AAD e potentially suspect and pode indicar credential compromise for user conta.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  let PrivateIPregex = @'^127\.|^10\.|^172\.1[6-9]\.|^172\.2[0-9]\.|^172\.3[0-1]\.|^192\.168\.';
+  let aadFunc = (tableName:string){
+  CommonSecurityLog
+  | where DeviceVendor =~ "Cisco"
+  | where DeviceAction =~ "denied"
+  | extend SourceIPType = iff(SourceIP matches regex PrivateIPregex,"private" ,"public" )
+  | where SourceIPType == "public"
+  | summarize count() by SourceIP
+  | join (
+      // Successful signins from IPs blocked by the firewall solution are suspect
+      // Include fully successful sign-ins, but also ones that failed only at MFA stage
+      // as that supposes the password was sucessfully guessed.
+    table(tableName)
+    | where ResultType in ("0", "50074", "50076") 
+  ) on $left.SourceIP == $right.IPAddress
+  | extend timestamp = TimeGenerated, IPCustomEntity = SourceIP, AccountCustomEntity = UserPrincipalName
+  };
+  let aadSignin = aadFunc("SigninLogs");
+  let aadNonInt = aadFunc("AADNonInteractiveUserSignInLogs");
+  union isfuzzy=true aadSignin, aadNonInt

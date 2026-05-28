@@ -1,0 +1,68 @@
+title: "[Microsoft 365] Atividade Suspeita - Criacao de Conta"
+id: 5a924c02-f1f4-40de-ab02-be1d10220a6f
+status: experimental
+description: |
+  Identifica if numero de documents uploaded or downloaded from device(s) associated with a previously unseen user agent exceeds a threshold (default e 5).
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.t1030
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  let threshold = 5;
+  let szSharePointFileOperation = "SharePointFileOperation";
+  let szOperations = dynamic(["FileDownloaded", "FileUploaded"]);
+  let starttime = 14d;
+  let endtime = 1d;
+  let historicalActivity =
+  OfficeActivity
+  | where TimeGenerated between(ago(starttime)..ago(endtime))
+  | where RecordType =~ szSharePointFileOperation
+  | where Operation in~ (szOperations)
+  | where isnotempty(UserAgent)
+  | summarize historicalCount = count() by UserAgent, RecordType, Operation;
+  let recentActivity = OfficeActivity
+  | where RecordType =~ szSharePointFileOperation
+  | where Operation in~ (szOperations)
+  | where TimeGenerated > ago(endtime)
+  | where isnotempty(UserAgent)
+  | summarize min(Start_Time), max(Start_Time), recentCount = count() by UserAgent, RecordType, Operation;
+  let RareUserAgent = recentActivity | join kind = leftanti (historicalActivity) on UserAgent
+  | order by recentCount desc, UserAgent
+  // More than 5 downloads/uploads from a new user agent today
+  | where recentCount > threshold;
+  OfficeActivity 
+  | where TimeGenerated > ago(endtime) 
+  | where RecordType =~ szSharePointFileOperation 
+  | where Operation in~ (szOperations)
+  | where isnotempty(UserAgent)
+  | join kind= inner (RareUserAgent)
+  on UserAgent, RecordType, Operation    
+  | where Start_Time between(min_Start_Time .. max_Start_Time)
+  | summarize StartTimeUtc = min(min_Start_Time), EndTimeUtc = max(max_Start_Time) by RecordType, Operation, UserAgent, UserType, UserId, ClientIP, OfficeWorkload, Site_Url, OfficeObjectId, UserAgentSeenCount = recentCount
+  | extend timestamp = StartTimeUtc, AccountCustomEntity = UserId, IPCustomEntity = ClientIP, URLCustomEntity = Site_Url
+  | order by UserAgentSeenCount desc, UserAgent asc, Operation asc, UserId asc

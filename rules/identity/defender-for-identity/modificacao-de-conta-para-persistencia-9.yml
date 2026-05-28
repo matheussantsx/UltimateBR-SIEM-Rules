@@ -1,0 +1,54 @@
+title: "[Defender for Identity] Modificacao de Conta para Persistencia"
+id: 222dfa49-37c6-4d27-becf-76b5d0639b12
+status: experimental
+description: |
+  This Use Case Monitora changes to machine objects from one Organizational Unit (OU) to another in Active Directory. These changes may indicate unauthorized activity, como an attacker attempting to move a compromised machine to a less restrictive OU. Note: This Use Case has a whitelist de usuarios with permissions to make changes to OU. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/11/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.defense_evasion
+  - attack.t1098
+  - attack.t1078
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  let AdminUsers = _GetWatchlist('<WATCHLIST_ADMINOULIST_CUSTOMIZAR>') | project SearchKey;
+  let Tempo = 1h;
+  IdentityDirectoryEvents
+  | where TimeGenerated >= ago(Tempo)
+  | where ActionType contains "Account Path changed"
+  | extend OldOU = AdditionalFields.["FROM Account Path"]
+  | extend NewOU = AdditionalFields.["TO Account Path"]
+  | where isnotempty(OldOU) and isnotempty(NewOU)
+  | where tostring(OldOU) != tostring(NewOU)
+  | extend Computer = TargetDeviceName
+  | extend User = TargetAccountUpn
+  | extend ResponsibleofChange = AccountName
+  | extend UserName = TargetAccountDisplayName
+  | where isnotempty(AccountName) and isnotempty(Computer)
+  | where ResponsibleofChange !in(AdminUsers)
+  | project-reorder  TimeGenerated,OldOU,NewOU,ActionType,ResponsibleofChange,AccountDomain,AccountSid,Computer,User,UserName
+  | project-away Timestamp,Application,Protocol,IPAddress,Port,DestinationDeviceName,DestinationIPAddress,DestinationPort,Location,ISP,ReportId,Type,TenantId,AccountObjectId,AccountUpn,AccountDisplayName,AccountName,TargetDeviceName,TargetAccountDisplayName,TargetAccountUpn

@@ -1,0 +1,60 @@
+title: "[AD / Windows] Tentativa de Dump de Credenciais"
+id: 1f4775b5-42b8-4cbb-9fbc-b5ac97376812
+status: experimental
+description: |
+  This hunting consulta Identifica execution de Impacket tool. Impacket e a popular tool used by attackers for remote service execution, Kerberos manipulation and Windows credential dumping. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.t1557
+  - attack.t1040
+  - attack.t1003
+  - attack.t1558
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 3 hora(s)
+# Janela de dados (queryPeriod / lookup): 3 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  (union isfuzzy=true
+    (SecurityEvent
+    | where EventID == '5145'
+    | where RelativeTargetName has 'SYSTEM32' and RelativeTargetName endswith @".tmp"
+    | where ShareName has "\\\\*\\ADMIN$"
+    ),
+    (WindowsEvent
+    | where EventID == '5145' 
+    | extend RelativeTargetName= tostring(EventData.RelativeTargetName)
+    | extend ShareName= tostring(EventData.ShareName)
+    | where RelativeTargetName has 'SYSTEM32' and RelativeTargetName endswith @".tmp"
+    | where ShareName has "\\\\*\\ADMIN$"
+    | extend Account =  strcat(tostring(EventData.SubjectDomainName),"\\", tostring(EventData.SubjectUserName))
+    )
+    )
+    | extend timestamp = TimeGenerated 
+    | extend NTDomain = split(Account, '\\', 0)[0], UserName = split(Account, '\\', 1)[0]
+    | extend HostName = split(Computer, '.', 0)[0], DnsDomain = strcat_array(array_slice(split(Computer, '.'), 1, -1), '.')
+    | extend Account_0_Name = UserName
+    | extend Account_0_NTDomain = NTDomain
+    | extend Host_0_HostName = HostName
+    | extend Host_0_DnsDomain = DnsDomain

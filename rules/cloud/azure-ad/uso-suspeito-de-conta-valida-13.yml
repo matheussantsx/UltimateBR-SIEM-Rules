@@ -1,0 +1,42 @@
+title: "[Entra ID] Uso Suspeito de Conta Valida"
+id: 34f59cee-ce91-48e9-874b-c59cb6531658
+status: experimental
+description: |
+  Detecta a user being added to a new privileged role. Monitora these additions to ensure usuarios made eligible for these roles intended to have these levels de access. https://docs.microsoft.com/azure/active-directory/fundamentals/security-operations-privileged-contas#changes-to-privileged-contas
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.t1078
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  AuditLogs
+    | where OperationName in ("Add eligible member (permanent)", "Add eligible member (eligible)")
+    | extend Role = tostring(TargetResources[0].displayName)
+    | where Role contains "admin"
+    | extend AddedBy = tostring(parse_json(tostring(InitiatedBy.user)).userPrincipalName)
+    | extend AddedUser = tostring(TargetResources[2].userPrincipalName)
+    | project-reorder TimeGenerated, AddedUser, Role, AddedBy

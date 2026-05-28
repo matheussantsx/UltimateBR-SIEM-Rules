@@ -1,0 +1,77 @@
+title: "[Azure] Comunicacao C2 via Protocolo de Aplicacao"
+id: c6094f81-4c48-44c9-a961-e150c2eb74d1
+status: experimental
+description: |
+  Matches IOCs related to PHOSPHORUS group activity published October 2020 with CommonSecurityLog, DnsEvents, OfficeActivity and VMConnection dataTypes. Referencias:
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.initial_access
+  - attack.t1071
+  - attack.t1566
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Azure Diagnostics
+# --------------------------------------------------------------
+kql: |
+  let DomainNames = dynamic(["de-ma.online", "g20saudi.000webhostapp.com", "ksat20.000webhostapp.com"]);
+  let EmailAddresses = dynamic(["<USUARIO@DOMINIO>","<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>"]);
+  let IPRegex = '[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}';
+  (union isfuzzy=true
+  (CommonSecurityLog 
+  | parse Message with * '(' DNSName ')' * 
+  | extend MessageIP = extract(IPRegex, 0, Message)
+  | extend RequestURLIP = extract(IPRegex, 0, Message)
+  | where (isnotempty(DNSName) and DNSName has_any (DomainNames)) 
+    or (isnotempty(DestinationHostName) and DestinationHostName has_any (DomainNames)) 
+    or (isnotempty(RequestURL) and (RequestURL has_any (DomainNames)))
+  | extend timestamp = TimeGenerated , AccountCustomEntity = SourceUserID, HostCustomEntity = DeviceName
+  ),
+  (DnsEvents 
+  | extend DestinationIPAddress = IPAddresses, DNSName = Name, Host = Computer
+  | where DNSName has_any (DomainNames) 
+  | extend timestamp = TimeGenerated, IPCustomEntity = DestinationIPAddress, HostCustomEntity = Host),
+  (VMConnection 
+  | parse RemoteDnsCanonicalNames with * '["' DNSName '"]' *
+  | where isnotempty(DNSName)
+  | where DNSName has_any (DomainNames)
+  | extend timestamp = TimeGenerated , HostCustomEntity = Computer),
+  (SecurityAlert
+  | where ProviderName =~ 'OATP'
+  | extend UPN = case(isnotempty(parse_json(Entities)[0].Upn), parse_json(Entities)[0].Upn, 
+                      isnotempty(parse_json(Entities)[1].Upn), parse_json(Entities)[1].Upn,
+                      isnotempty(parse_json(Entities)[2].Upn), parse_json(Entities)[2].Upn,
+                      isnotempty(parse_json(Entities)[3].Upn), parse_json(Entities)[3].Upn,
+                      isnotempty(parse_json(Entities)[4].Upn), parse_json(Entities)[4].Upn,
+                      isnotempty(parse_json(Entities)[5].Upn), parse_json(Entities)[5].Upn,
+                      isnotempty(parse_json(Entities)[6].Upn), parse_json(Entities)[6].Upn,
+                      isnotempty(parse_json(Entities)[7].Upn), parse_json(Entities)[7].Upn,
+                      isnotempty(parse_json(Entities)[8].Upn), parse_json(Entities)[8].Upn,
+                      parse_json(Entities)[9].Upn)
+  | where Entities has_any (EmailAddresses)
+  | extend timestamp = TimeGenerated, AccountCustomEntity = tostring(UPN)),
+  (AzureDiagnostics
+  | where ResourceType =~ "AZUREFIREWALLS"
+  | where msg_s has_any (DomainNames)
+  | extend timestamp = TimeGenerated))

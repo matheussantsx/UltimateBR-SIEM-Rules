@@ -1,0 +1,41 @@
+// ============================================================
+// [AD / Windows] Execucao Remota via WMI
+// ============================================================
+//
+// Descricao:
+// This consulta Procura por hosts onde commands run via WMI, onde this has not happened in preceding 7 dias. It also filters to command line arguments associados com Impacket wmiexec. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Execution, LateralMovement
+// MITRE Techniques:   T1047, T1021
+// Recorrencia (run):  2 hora(s)
+// Janela de dados:    2 hora(s)
+// Sigma equivalente:  execucao-remota-via-wmi.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Remove items from the artifacts list in order to expand hunting
+    let impacket_artifacts = dynamic(["cmd.exe", "/c", "2>&1", "127.0.0.1\\ADMIN$"]);
+    let starttime = todatetime('{{StartTimeISO}}');
+    let endtime = todatetime('{{EndTimeISO}}');
+    let lookback = starttime - 7d;
+    let wmi_hosts = (SecurityEvent
+    | where TimeGenerated between(lookback..starttime)
+    | where EventID == 4688
+    | where ParentProcessName endswith "wmiprvse.exe"
+    | where CommandLine has_all (impacket_artifacts)
+    | summarize by Computer);
+    SecurityEvent
+    | where TimeGenerated between(starttime..endtime)
+    | where EventID == 4688
+    | where Computer !in (wmi_hosts)
+    | where ParentProcessName endswith "wmiprvse.exe"
+    | where CommandLine has_all (impacket_artifacts)
+    | project-reorder TimeGenerated, Computer, CommandLine, Account
+    | extend NTDomain = tostring(split(Account,'\\',0)[0]), Name = tostring(split(Account,'\\',1)[0])
+    | extend Account_0_Name = Name
+    | extend Account_0_NTDomain = NTDomain
+    | extend Host_0_HostName = Computer

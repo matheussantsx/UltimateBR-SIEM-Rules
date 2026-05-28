@@ -1,0 +1,27 @@
+// ============================================================
+// [Defender MCAS] Comunicacao C2 via Protocolo de Aplicacao
+// ============================================================
+//
+// Descricao:
+// This rule Detecta and alerts on high-volume upload activities flagged by Microsoft Cloud App Security (MCAS). It specifically Procura por alerts named "Novo aplicativo de alto volume de upload", que indicate that a user e uploading an unusually large amount de data to a cloud application. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Cloud Apps (MCAS)
+// Severidade:         Informational
+// MITRE Tactics:      Exfiltration, CommandAndControl
+// MITRE Techniques:   T1071, T1567, T1537
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  comunicacao-c2-via-protocolo-de-aplicacao-5.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where ProviderName == "MCAS"  // Microsoft Cloud App Security alerts
+| where AlertName has "Novo aplicativo de alto volume de upload"
+| where Status == "New"
+| extend AppName = tostring(parse_json(Entities)[0].Name),
+         AppId = tostring(parse_json(Entities)[0].AppId)
+| order by TimeGenerated desc
+| project-away DisplayName,SystemAlertId,VendorOriginalId,ProcessingEndTime,Tactics,Type

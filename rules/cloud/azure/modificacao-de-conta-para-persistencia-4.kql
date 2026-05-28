@@ -1,0 +1,37 @@
+// ============================================================
+// [Azure] Modificacao de Conta para Persistencia
+// ============================================================
+//
+// Descricao:
+// Identifica IPs from que usuarios grant access to other usuarios on azure resources and alerts when a previously unseen source IPs address e used.
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         Medium
+// MITRE Tactics:      Persistence, PrivilegeEscalation
+// MITRE Techniques:   T1098
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    14 dia(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-4.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let starttime = 14d;
+let endtime = 1d;
+// The number of operations below which an IP address is considered an unusual source of role assignment operations
+let alertOperationThreshold = 5;
+let createRoleAssignmentActivity = AzureActivity
+| where OperationNameValue == "Create role assignment";
+createRoleAssignmentActivity 
+| where TimeGenerated between (ago(starttime) .. ago(endtime))
+| summarize count() by CallerIpAddress, Caller
+| where count_ >= alertOperationThreshold
+| join kind = rightanti ( 
+createRoleAssignmentActivity
+| where TimeGenerated > ago(endtime)
+| summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), ActivityTimeStamp = makelist(TimeGenerated), ActivityStatusValue = makelist(ActivityStatusValue), 
+OperationIds = makelist(OperationId), CorrelationId = makelist(CorrelationId), ActivityCountByCallerIPAddress = count()  
+by ResourceId, CallerIpAddress, Caller, OperationNameValue, Resource, ResourceGroup
+) on CallerIpAddress, Caller
+| extend timestamp = StartTimeUtc, AccountCustomEntity = Caller, IPCustomEntity = CallerIpAddress

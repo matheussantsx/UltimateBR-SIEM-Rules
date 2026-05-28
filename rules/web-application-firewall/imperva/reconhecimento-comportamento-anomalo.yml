@@ -1,0 +1,88 @@
+title: "[Imperva WAF] Reconhecimento - Comportamento Anomalo"
+id: 5ef95187-3ae0-4909-83e0-081357b01fae
+status: experimental
+description: |
+  This Use Case Detecta abnormal increases in web traffic to protected applications by analyzing Imperva WAF logs. It Identifica source IPs and client applications (SrcIpAddr, ClientApp) that exhibit a sudden surge in request volume, compared to a 30-dias historical average. If a source IPs and client application exceed 2x their historical baseline and generate mais de 5,000 requests per dias, rule triggers an alert. This helps Detecta DDoS attacks, automated reconnaissance, or bot-driven scraping. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/07/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.reconnaissance
+  - attack.initial_access
+  - attack.impact
+  - attack.t1589
+  - attack.t0819
+  - attack.t1498
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 7 dia(s)
+# Severidade original: High
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  let TimeWindow = 1d;  // Rule period: last 1 day
+  let BaselineWindow = 30d;  // Baseline: last 30 days for historical avg
+  let Interval = 1d;  // Runs every day
+  let Threshold = 2;  // Spike threshold multiplier
+  // Obter os ranges da watchlist de IPs conhecidos/confiáveis
+  let AllowedRanges = _GetWatchlist('<WATCHLIST_UNIQUEWATCHLISTWAF_CUSTOMIZAR>')
+  | project IPRange = column_ifexists("SearchKey", column_ifexists("IPRange", ""))
+  | where isnotempty(IPRange);
+  // Lista de IPs que correspondem aos ranges permitidos
+  let AllowedIPs = ImpervaWAFCloud
+  | where TimeGenerated > ago(BaselineWindow)
+  | distinct SrcIpAddr
+  | extend IsAllowed = false
+  | join kind=leftouter (
+      AllowedRanges
+      | extend dummy = 1
+      | join kind=inner (
+          ImpervaWAFCloud
+          | where TimeGenerated > ago(BaselineWindow)
+          | distinct SrcIpAddr
+          | extend dummy = 1
+      ) on dummy
+      | project SrcIpAddr, IPRange, IsMatch = ipv4_is_match(SrcIpAddr, IPRange)
+      | summarize IsInAllowedRange = max(IsMatch) by SrcIpAddr
+  ) on SrcIpAddr
+  | extend IsAllowed = iff(IsInAllowedRange == true, true, false)
+  | project SrcIpAddr, IsAllowed;
+  // Contagem de requisições recentes
+  let RequestCounts = ImpervaWAFCloud
+      | where TimeGenerated > ago(TimeWindow)
+      | summarize RequestCount = count() 
+          by bin(TimeGenerated, Interval), SrcIpAddr, ClientApp, HttpUserAgentOriginal, UrlOriginal, DvcAction;
+  // Média histórica de requisições
+  let AvgRequests = ImpervaWAFCloud
+      | where TimeGenerated > ago(BaselineWindow)
+      | summarize AvgRequestCount = count() / 30 by SrcIpAddr, ClientApp;
+  // Query principal combinando tudo
+  RequestCounts
+  | join kind=inner (AvgRequests) on SrcIpAddr, ClientApp
+  | extend Spike = iff(RequestCount > Threshold * AvgRequestCount, "Yes", "No")
+  | where Spike == "Yes"
+  | where RequestCount > 5000  // Ignore low-traffic spikes
+  // Juntar com a lista de IPs permitidos para filtrar
+  | join kind=leftouter (AllowedIPs) on SrcIpAddr
+  | extend IsAllowed = iff(isempty(IsAllowed), false, IsAllowed)
+  // Filtrar apenas IPs que não estão na lista de permitidos
+  | where IsAllowed == false
+  | project TimeGenerated, SrcIpAddr, ClientApp, RequestCount, AvgRequestCount, HttpUserAgentOriginal, UrlOriginal, DvcAction
+  | order by RequestCount desc

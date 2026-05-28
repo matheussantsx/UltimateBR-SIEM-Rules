@@ -3,24 +3,50 @@
 // ============================================================
 //
 // Descricao:
-// Detecta when unconstrained kerberos delegation e enabled on a user object. <comentario removido na anonimizacao>
+// Regra de deteccao para Active Directory / Windows Security (Microsoft). Detalhes da logica estao na query KQL abaixo.
 //
 // Provider:           Microsoft - Active Directory / Windows Security
-// Severidade:         High
+// Severidade:         Low
 // MITRE Tactics:      CredentialAccess
-// MITRE Techniques:   T1558
-// Recorrencia (run):  1 hora(s)
-// Janela de dados:    1 hora(s)
+// MITRE Techniques:   n/a
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
 // Sigma equivalente:  acesso-a-credenciais-comportamento-anomalo.yml
 //
 // Observacao: query anonimizada - revise nomes de watchlists, dominios
 // internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
 // ============================================================
 
+let starttime = 8d;
+let endtime = 1d;
+let threshold = 0.333;
+let countlimit = 40;
 SecurityEvent
-| where EventID == "4738"
-| parse EventData with * 'NewUacValue">' NewUacValue '</Data>' *
-| parse EventData with * 'TargetUserName">' UserName '</Data>' *
-| parse EventData with * 'SubjectUserName">' Actor '</Data>' *
-| where NewUacValue == "0x2010"
-| project TimeGenerated, Activity, UserName, Actor
+| where TimeGenerated >= ago(endtime)
+| where EventID == 4625 and AccountType =~ "User"
+| where IpAddress !in ("127.0.0.1", "::1")
+| summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), CountToday = count() by EventID, Account, LogonTypeName, SubStatus, AccountType, Computer, WorkstationName, IpAddress
+| where CountToday >= countlimit
+| extend Reason = case(
+SubStatus == '0xc000005e', 'No logon servers available to service the logon request',
+SubStatus == '0xc0000062', 'Account name is not properly formatted',
+SubStatus == '0xc0000064', 'Account name does not exist',
+SubStatus == '0xc000006a', 'Incorrect password',    
+SubStatus == '0xc000006d', 'Bad user name or password',
+SubStatus == '0xc000006f', 'User logon blocked by account restriction',
+SubStatus == '0xc000006f', 'User logon outside of restricted logon hours',
+SubStatus == '0xc0000070', 'User logon blocked by workstation restriction',
+SubStatus == '0xc0000071', 'Password has expired',
+SubStatus == '0xc0000072', 'Account is disabled',
+SubStatus == '0xc0000133', 'Clocks between DC and other computer too far out of sync',
+SubStatus == '0xc000015b', 'The user has not been granted the requested logon right at this machine',
+SubStatus == '0xc0000193', 'Account has expirated',
+SubStatus == '0xc0000224', 'User is required to change password at next logon',
+SubStatus == '0xc0000234', 'Account is currently locked out',
+strcat('Unknown reason substatus: ', SubStatus))
+| extend WorkstationName = iff(WorkstationName == "-" or isempty(WorkstationName), Computer , WorkstationName) 
+| project StartTimeUtc, EndTimeUtc, EventID, Account, LogonTypeName, SubStatus, Reason, AccountType, Computer, WorkstationName, IpAddress, CountToday
+| summarize StartTimeUtc = min(StartTimeUtc), EndTimeUtc = max(EndTimeUtc), Computer = make_set(Computer,128), IpAddressList = make_set(IpAddress,128), sum(CountToday)
+by EventID, Account, LogonTypeName, SubStatus, Reason, AccountType, WorkstationName
+| order by sum_CountToday desc nulls last 
+| extend timestamp = StartTimeUtc, AccountCustomEntity = Account, HostCustomEntity = WorkstationName

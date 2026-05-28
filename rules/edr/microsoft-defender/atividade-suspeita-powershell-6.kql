@@ -1,0 +1,25 @@
+// ============================================================
+// [Defender Endpoint] Atividade Suspeita - PowerShell
+// ============================================================
+//
+// Descricao:
+// Input Prompt technique (T1134) involves executing commands or scripts that generate prompts for entering credentials, que can used by attackers to capture sensitive information. In Credential Access attacks, attacker can use methods como login prompts or credential requests to try to steal authentication information. Commands como net user, runas, get-credential (PowerShell) and new-pscredential can used to request user credentials and capture them for misuse. This consulta Procura por events onde command-line processes, como cmd.exe, PowerShell, Bash, and Python, executing commands that request user credentials. focus e on identifying use de specific commands that can generate prompts to capture credentials.
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion
+// MITRE Techniques:   T1134
+// Recorrencia (run):  5 minuto(s)
+// Janela de dados:    5 minuto(s)
+// Sigma equivalente:  atividade-suspeita-powershell-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceProcessEvents
+| where FileName in ("cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "python.exe") // Considera shells de linha de comando e scripts comuns
+| where ProcessCommandLine has_any ("net user", "runas", "get-credential", "new-pscredential") // Comandos que geram prompts de entrada de credenciais
+| project TimeGenerated, DeviceName, InitiatingProcessAccountName,InitiatingProcessFileName, ProcessCommandLine, ReportId
+| extend AlertSeverity = case(ProcessCommandLine has "net user", "High", ProcessCommandLine has "runas", "High", ProcessCommandLine has "get-credential", "Medium", "Low")
+| order by TimeGenerated desc

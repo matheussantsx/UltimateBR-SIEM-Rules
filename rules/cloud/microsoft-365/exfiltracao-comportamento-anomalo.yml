@@ -1,0 +1,63 @@
+title: "[Microsoft 365] Exfiltracao - Comportamento Anomalo"
+id: 47c574a6-e8df-4db5-aef3-319fbc64b063
+status: experimental
+description: |
+  Identifica when volume de documents uploaded to or downloaded from Sharepoint by new IPs addresses exceeds a threshold (default e 50).
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.t1030
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  let threshold = 50;
+  let szSharePointFileOperation = "SharePointFileOperation";
+  let szOperations = dynamic(["FileDownloaded", "FileUploaded"]);
+  let starttime = 14d;
+  let endtime = 1d;
+  let historicalActivity =
+  OfficeActivity
+  | where TimeGenerated between(ago(starttime)..ago(endtime))
+  | where RecordType =~ szSharePointFileOperation
+  | where Operation in~ (szOperations)
+  | summarize historicalCount = count() by ClientIP, RecordType, Operation;
+  let recentActivity = OfficeActivity
+  | where TimeGenerated > ago(endtime)
+  | where RecordType =~ szSharePointFileOperation
+  | where Operation in~ (szOperations)
+  | summarize min(Start_Time), max(Start_Time), recentCount = count() by ClientIP, RecordType, Operation;
+  let RareIP = recentActivity | join kind= leftanti ( historicalActivity ) on ClientIP, RecordType, Operation
+  // More than 50 downloads/uploads from a new IP
+  | where recentCount > threshold;
+  OfficeActivity 
+  | where TimeGenerated >= ago(endtime) 
+  | where RecordType =~ szSharePointFileOperation
+  | where Operation in~ (szOperations)
+  | join kind= inner (RareIP) on ClientIP, RecordType, Operation
+  | where Start_Time between(min_Start_Time .. max_Start_Time)
+  | summarize StartTimeUtc = min(min_Start_Time), EndTimeUtc = max(max_Start_Time) by RecordType, Operation, UserType, UserId, ClientIP, OfficeWorkload, Site_Url, OfficeObjectId, UserAgent, IPSeenCount = recentCount
+  | extend timestamp = StartTimeUtc, AccountCustomEntity = UserId, IPCustomEntity = ClientIP, URLCustomEntity = Site_Url
+  | order by IPSeenCount desc, ClientIP asc, Operation asc, UserId asc

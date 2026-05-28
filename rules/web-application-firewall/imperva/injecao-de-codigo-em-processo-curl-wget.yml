@@ -1,0 +1,63 @@
+title: "[Imperva WAF] Injecao de Codigo em Processo - Curl/Wget"
+id: b8101864-3de9-4e34-a75c-85c3ecc2e427
+status: experimental
+description: |
+  Possible command injection - Detecta requests with commands in URI in WAF Imperva. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/11/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.initial_access
+  - attack.privilege_escalation
+  - attack.t1055
+  - attack.t1190
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  let cmd_lst = dynamic(['%2fetc%2fpasswd', '%2fetc%2fshadow', 'whoami', 'phpinfo', '%2fbin%2fbash', 'curl', 'exec(', 'wget', 'python', 'gcc', 'uname', 'systeminfo', 'hostname', 'ifconfig']);
+  let IOC_CSIRT = (ThreatIntelligenceIndicator
+      | where isnotempty(NetworkIP)
+      | summarize by NetworkIP);
+  ImpervaWAFCloud
+  | where QueryString has_any (cmd_lst)
+  | where DvcAction !startswith "REQ_BLOCKED_"
+  | where HttpStatusCode startswith "2"
+  | where not(QueryString has_any ("widget.systeminfo.view"))
+  | extend IoC_in_MISP_CSIRT = iff((SrcIpAddr in (IOC_CSIRT)), "Yes", "Not watched")
+  | summarize ListURL=make_set(UrlOriginal), CantidadDeEventos=count ()
+      by
+      SuspiciousIPSource=SrcIpAddr,
+      EventVendor,
+      DvcAction,
+      NetworkApplicationProtocol,
+      UrlOriginal,
+      BrowserType,
+      Country,
+      City,
+      CommanRequesQuery = QueryString,
+      ClientApp,
+      IoC_in_MISP_CSIRT,
+      TimeGenerated
+  | project-reorder EventVendor, SuspiciousIPSource, DvcAction, CommanRequesQuery, ListURL

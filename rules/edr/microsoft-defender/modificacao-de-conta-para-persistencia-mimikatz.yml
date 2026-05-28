@@ -1,0 +1,51 @@
+title: "[Defender Endpoint] Modificacao de Conta para Persistencia - Mimikatz"
+id: ddd8cd2b-2beb-4e87-a83e-4ee2baf1c8fd
+status: experimental
+description: |
+  use case Detecta when a command to decript passwords e used on environment. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  union isfuzzy=true DeviceProcessEvents, DeviceEvents
+  | where TimeGenerated >= ago(1h)
+  | where InitiatingProcessCommandLine has_any ("Get-MSSQLLinkPasswords", "mimikatz.exe", "gsecdump.exe", "Invoke-Mimikatz", "Invoke-DumpCreds", "QuarksPwDump", "Procdump.exe", "rubeus.exe")
+  | extend DecryptTool = case(
+      InitiatingProcessCommandLine has "Get-MSSQLLinkPasswords", "MSSQL Password Decryption",
+      InitiatingProcessCommandLine has "mimikatz.exe", "Mimikatz",
+      InitiatingProcessCommandLine has "gsecdump.exe", "gsecdump",
+      InitiatingProcessCommandLine has "Invoke-Mimikatz", "Invoke-Mimikatz",
+      InitiatingProcessCommandLine has "Invoke-DumpCreds", "Invoke-DumpCreds",
+      InitiatingProcessCommandLine has "QuarksPwDump", "QuarksPwDump",
+      InitiatingProcessCommandLine has "Procdump.exe", "Procdump LSASS Dump",
+      InitiatingProcessCommandLine has "rubeus.exe", "Rubeus Kerberos Ticket Extraction",
+      "Unknown"
+  )
+  | project TimeGenerated, DeviceName, InitiatingProcessAccountName, InitiatingProcessCommandLine, InitiatingProcessFolderPath, InitiatingProcessFileName, DecryptTool
+  | order by TimeGenerated desc

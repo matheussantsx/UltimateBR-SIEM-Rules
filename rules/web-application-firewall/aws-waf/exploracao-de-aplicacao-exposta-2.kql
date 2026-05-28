@@ -1,0 +1,26 @@
+// ============================================================
+// [AWS WAF] Exploracao de Aplicacao Exposta
+// ============================================================
+//
+// Descricao:
+// This Detecta Identifica potential SQL Injection tentativas in HTTP request headers captured by AWS WAF. KQL consulta analyzes logs from AWS_WAF_LOGS_CL table, searching for common SQL Injection keywords (como OR, AND, 1=1, UNION, SELECT, DROP, etc.) within HTTP request headers. Detecta specifically inspects Referer header, excluding benign requests that contain Google search test URL (https://www.google.com/search?hl=en&q=testing). When a match e found, it indicates that HTTP request may contain malicioso SQL Injection payloads, que should further investigated as potential attack tentativas contra web applications protected by AWS WAF. Playbook <comentario removido na anonimizacao>
+//
+// Provider:           Amazon Web Services - AWS WAF
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, Execution, LateralMovement
+// MITRE Techniques:   T1190, T1059, T1203, T1210
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  exploracao-de-aplicacao-exposta-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let iSQL = _GetWatchlist('<WATCHLIST_ISQL_ARGS_CUSTOMIZAR>')| project SearchKey;
+AWS_WAF_LOGS_CL
+| extend httpHeader = todynamic(httpRequest_headers_s)
+| mv-expand httpHeader
+| where httpHeader.name == "User-Agent"
+| where httpHeader.value has_any (iSQL)
+| where action_s != "BLOCK"

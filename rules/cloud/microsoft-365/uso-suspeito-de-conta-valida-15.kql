@@ -1,0 +1,36 @@
+// ============================================================
+// [Microsoft 365] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// This Detecta flags occurances de external user contas that added to a Teams and then removed within one hour. Disabled Reason: <TICKET_ID>
+//
+// Provider:           Microsoft - Microsoft 365 / Office Activity
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, Persistence
+// MITRE Techniques:   T1078, T1136
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-15.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+OfficeActivity
+| where OfficeWorkload =~ "MicrosoftTeams"
+| where Operation =~ "MemberAdded"
+| extend UPN = tostring(parse_json(Members)[0].UPN)
+| where UPN contains ("#EXT#")
+| project TimeAdded=TimeGenerated, Operation, UPN, UserWhoAdded = UserId, TeamName
+| join (
+ OfficeActivity
+| where OfficeWorkload =~ "MicrosoftTeams"
+| where Operation =~ "MemberRemoved"
+| extend UPN = tostring(parse_json(Members)[0].UPN)
+| where UPN contains ("#EXT#")
+| project TimeDeleted=TimeGenerated, Operation, UPN, UserWhoDeleted = UserId, TeamName
+) on UPN
+| where TimeDeleted < TimeAdded+1h
+| project TimeAdded, TimeDeleted, UPN, UserWhoAdded, UserWhoDeleted, TeamName
+| extend timestamp = TimeAdded, AccountCustomEntity = UPN

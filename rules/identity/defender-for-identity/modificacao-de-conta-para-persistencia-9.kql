@@ -1,0 +1,36 @@
+// ============================================================
+// [Defender for Identity] Modificacao de Conta para Persistencia
+// ============================================================
+//
+// Descricao:
+// This Use Case Monitora changes to machine objects from one Organizational Unit (OU) to another in Active Directory. These changes may indicate unauthorized activity, como an attacker attempting to move a compromised machine to a less restrictive OU. Note: This Use Case has a whitelist de usuarios with permissions to make changes to OU. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Identity (MDI)
+// Severidade:         Low
+// MITRE Tactics:      Persistence, DefenseEvasion
+// MITRE Techniques:   T1098, T1078
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-9.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let AdminUsers = _GetWatchlist('<WATCHLIST_ADMINOULIST_CUSTOMIZAR>') | project SearchKey;
+let Tempo = 1h;
+IdentityDirectoryEvents
+| where TimeGenerated >= ago(Tempo)
+| where ActionType contains "Account Path changed"
+| extend OldOU = AdditionalFields.["FROM Account Path"]
+| extend NewOU = AdditionalFields.["TO Account Path"]
+| where isnotempty(OldOU) and isnotempty(NewOU)
+| where tostring(OldOU) != tostring(NewOU)
+| extend Computer = TargetDeviceName
+| extend User = TargetAccountUpn
+| extend ResponsibleofChange = AccountName
+| extend UserName = TargetAccountDisplayName
+| where isnotempty(AccountName) and isnotempty(Computer)
+| where ResponsibleofChange !in(AdminUsers)
+| project-reorder  TimeGenerated,OldOU,NewOU,ActionType,ResponsibleofChange,AccountDomain,AccountSid,Computer,User,UserName
+| project-away Timestamp,Application,Protocol,IPAddress,Port,DestinationDeviceName,DestinationIPAddress,DestinationPort,Location,ISP,ReportId,Type,TenantId,AccountObjectId,AccountUpn,AccountDisplayName,AccountName,TargetDeviceName,TargetAccountDisplayName,TargetAccountUpn

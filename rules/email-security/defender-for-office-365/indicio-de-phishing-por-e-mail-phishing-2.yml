@@ -1,0 +1,103 @@
+title: "[Defender O365] Indicio de Phishing por E-mail - Phishing"
+id: 736e7d57-0ca8-4415-ad81-044d0f1ac5d6
+status: experimental
+description: |
+  “A potentially malicioso URL click was Detecta” This alert indicates that a user has clicked on a potentially malicioso URL in an email message or other Monitora content. link has been Identifica as a possible threat due to its reputation, behavior or destination, and may part de a phishing attack, malware, or other compromise tentativas. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/04/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1566
+logsource:
+  product: m365
+  service: defender-office
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 15 minuto(s)
+# Janela de dados (queryPeriod / lookup): 15 minuto(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Office 365
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where AlertName == "A potentially malicious URL click was detected"
+  | extend ParsedEntities = parse_json(Entities)
+  // Expande o array Entities
+  | mv-expand ParsedEntities
+  | extend 
+      EntityType = tostring(ParsedEntities.Type),
+      Recipient = iff(tostring(ParsedEntities.Type) == "mailbox", tostring(ParsedEntities.Upn), ""),
+      Sender = iff(tostring(ParsedEntities.Type) == "mailMessage", tostring(ParsedEntities.Sender), ""),
+      SenderIP = iff(tostring(ParsedEntities.Type) == "mailMessage", tostring(ParsedEntities.SenderIP), ""),
+      FilesArray = iff(isnotempty(ParsedEntities.Files), ParsedEntities.Files, dynamic(null))
+  // Expande e extrai informações de Files
+  | mv-expand FilesArray
+  | extend 
+      FileName = tostring(FilesArray.Name),
+      FileHashAlgorithm = tostring(FilesArray.FileHashes[0].Algorithm),
+      FileHashValue = tostring(FilesArray.FileHashes[0].Value)
+  // Consolida os dados por alerta
+  | summarize 
+      RecipientsList = make_list_if(Recipient, isnotempty(Recipient)),
+      SendersList = make_list_if(Sender, isnotempty(Sender)),
+      SenderIPsList = make_list_if(SenderIP, isnotempty(SenderIP)),
+      FileNamesList = make_list_if(FileName, isnotempty(FileName)),
+      FileHashAlgorithmsList = make_list_if(FileHashAlgorithm, isnotempty(FileHashAlgorithm)),
+      FileHashValuesList = make_list_if(FileHashValue, isnotempty(FileHashValue))
+      by TimeGenerated, DisplayName, AlertName, AlertSeverity, Description, ProviderName, VendorName, VendorOriginalId, SystemAlertId, ResourceId, SourceComputerId, AlertType, ConfidenceLevel, ConfidenceScore, IsIncident, StartTime, EndTime, ProcessingEndTime, ProductName, AlertLink, Status, CompromisedEntity, Tactics, Techniques, SubTechniques, Type, RemediationSteps
+  // Remove os colchetes e aspas das listas
+  | extend 
+      Recipient = replace(@"\]", "", replace(@"\[", "", replace("\"", "", tostring(RecipientsList)))),
+      Senders = replace(@"\]", "", replace(@"\[", "", replace("\"", "", tostring(SendersList)))),
+      SenderIPs = replace(@"\]", "", replace(@"\[", "", replace("\"", "", tostring(SenderIPsList)))),
+      FileNames = replace(@"\]", "", replace(@"\[", "", replace("\"", "", tostring(FileNamesList)))),
+      FileHashAlgorithms = replace(@"\]", "", replace(@"\[", "", replace("\"", "", tostring(FileHashAlgorithmsList)))),
+      FileHashValues = replace(@"\]", "", replace(@"\[", "", replace("\"", "", tostring(FileHashValuesList))))
+  | project 
+      TimeGenerated,
+      DisplayName,
+      AlertName,
+      AlertSeverity,
+      Description,
+      ProviderName,
+      VendorName,
+      VendorOriginalId,
+      SystemAlertId,
+      ResourceId,
+      SourceComputerId,
+      AlertType,
+      ConfidenceLevel,
+      ConfidenceScore,
+      IsIncident,
+      StartTime,
+      EndTime,
+      ProcessingEndTime,
+      ProductName,
+      AlertLink,
+      Status,
+      CompromisedEntity,
+      Tactics,
+      Techniques,
+      SubTechniques,
+      Type,
+      RemediationSteps,
+      Recipient,
+      Senders,
+      SenderIPs,
+      FileNames,
+      FileHashAlgorithms,
+      FileHashValues

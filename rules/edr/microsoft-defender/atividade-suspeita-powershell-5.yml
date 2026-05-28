@@ -1,0 +1,49 @@
+title: "[Defender Endpoint] Atividade Suspeita - PowerShell"
+id: 9a6d1fee-ccd6-4aca-a8ea-f8d194d38f92
+status: experimental
+description: |
+  This consulta Detecta potentially suspeito executions de system time-related commands, como w32tm.exe, net.exe, date.exe, time.exe, and tzutil.exe. These commands used to consulta, modify, or synchronize system time and date settings. suspeito command-line arguments like /consulta, /resync, /set, /get, or /status indicative de potential reconnaissance or misconfiguration tentativas by adversaries. consulta also highlights processes initiated by suspeito parent processes (cmd.exe, powershell.exe, or wscript.exe) and focuses on short-lived executions (under 30 seconds), que may indicate automated or malicioso activity.
+author: UltimateBR-SIEM-Rules
+date: 2025/03/26
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1124
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688  // Evento de criação de processo
+  | where NewProcessName has_any ("w32tm.exe", "net.exe", "date.exe", "time.exe", "tzutil.exe")  // Comandos relacionados ao horário do sistema
+  | extend IsSuspicious =
+      iff(CommandLine has_any ("/query", "/resync", "/set", "/get", "/status"), "True", "False")  // Identifica argumentos suspeitos
+  | where IsSuspicious == "True"  // Filtra apenas execuções suspeitas
+  | extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+  | extend IsMaliciousParent = iff(ParentProcessName in ("cmd.exe", "powershell.exe", "wscript.exe"), "True", "False")
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName, IsMaliciousParent
+  | extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+  | where Duration < 30  // Foco em execuções rápidas, indicativo de automação
+  | where IsMaliciousParent == "True"  // Destaca execuções originadas de pais suspeitos
+  | order by LastSeen desc
+  | limit 50

@@ -1,0 +1,47 @@
+title: "[Defender Endpoint] Execucao via Binario Assinado (LOLBin) - Certutil"
+id: 8f295453-d3c3-455b-8116-6a7ba3ded4f4
+status: experimental
+description: |
+  CMSTP technique (T1218.003), que falls under Execution (TA0002) and Defense Evasion (TA0005) tactics, involves usando o conexao Manager Profile Installer (CMSTP) to execute malicioso scripts on a system. CMSTP e a legitimate tool in Windows, normally used to set up VPN connections and other network services. However, it can abused by attackers to execute malicioso commands on compromised systems. CMSTP allows for execution de arbitrary commands by specifying a malicioso INF file or using specific command-line arguments, thus bypassing certain security controls. This technique takes advantage de legitimate execution context de CMSTP, helping attackers to hide malicioso activity and avoid Detecta by security solutions. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/02/17
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.execution
+  - attack.t1218
+  - attack.t1059
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  DeviceFileEvents
+  | where FileName == "cmstp.exe" // CMSTP, a legitimate process that can be used for malicious execution
+  | where FolderPath has_any ("\\Windows\\System32\\", "\\Windows\\SysWOW64\\") // CMSTP typically resides in these directories
+  | where InitiatingProcessCommandLine has_any ("/s", "/u", "/c", "/q", "/noexit", "/i","install", "/d") // Common arguments for malicious script execution
+  | where InitiatingProcessCommandLine has_any ("http", "https", ".bat", ".cmd", ".vbs", ".js", "powershell", "invoke", "iex", "certutil", "curl", "wget") // Indicators of external scripts or downloads
+  | project TimeGenerated, DeviceName, InitiatingProcessFileName, FolderPath, InitiatingProcessCommandLine, ReportId, FileName, InitiatingProcessAccountName, InitiatingProcessMD5
+  | extend AlertSeverity = case(
+      InitiatingProcessCommandLine has_any ("http", "https", "invoke", "iex", "certutil", "curl", "wget"), "High",
+      "Medium")
+  | order by TimeGenerated desc

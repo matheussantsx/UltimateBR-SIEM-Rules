@@ -1,0 +1,58 @@
+// ============================================================
+// [Defender Endpoint] Execucao de Interpretador de Comandos / Script - PowerShell
+// ============================================================
+//
+// Descricao:
+// base64 encoded commands - Encoding malicioso software e a technique used to obfuscate files from Detecta. Revision update: <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1059
+// Recorrencia (run):  30 minuto(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script-powershell.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let Whitlist = dynamic([
+    "customer exception",
+    @"JgBjAGgAYwBwAC4AYwBvAG0AIAA2ADUAMAAwADEAIAA+ACAAJABuAHUAbABsAAoAaQBmACAAKAAkAFAAUwBWAGUAcgBzAGkAbwBuAFQAYQBiAGwAZQAuAFAAUwBWAGUAcgBzAGkAbwBuACAALQBsAHQAIABbAFYAZQByAHMAaQBvAG4AXQAiADMALgAwACIAKQAgAHsACgAnAHsAIgBmAGEAaQBsAGUAZAAiADoAdAByAHUAZQAsACIAbQBzAGcAIgA6ACIAQQBuAHMAaQBiAGwAZQAgAHIAZQBxAHUAaQByAGUAcwAgAFAAbwB3AGUAcgBTAGgAZQBsAGwAIAB2ADMALgAwACAAbwByACAAbgBlAHcAZQByACIAfQAnAAoAZQB4AGkAdAAgADEACgB9AAoAJABlAHgAZQBjAF8AdwByAGEAcABwAGUAcgBfAHMAdAByACAAPQAgACQAaQBuAHAAdQB0ACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcACgAkAHMAcABsAGkAdABfAHAAYQByAHQAcwAgAD0AIAAkAGUAeABlAGMAXwB3AHIAYQBwAHAAZQByAF8AcwB0AHIALgBTAHAAbABpAHQAKABAACgAIgBgADAAYAAwAGAAMABgADAAIgApACwAIAAyACwAIABbAFMAdAByAGkAbgBnAFMAcABsAGkAdABPAHAAdABpAG8AbgBzAF0AOgA6AFIAZQBtAG8AdgBlAEUAbQBwAHQAeQBFAG4AdAByAGkAZQBzACkACgBJAGYAIAAoAC0AbgBvAHQAIAAkAHMAcABsAGkAdABfAHAAYQByAHQAcwAuAEwAZQBuAGcAdABoACAALQBlAHEAIAAyACkAIAB7ACAAdABoAHIAbwB3ACAAIgBpAG4AdgBhAGwAaQBkACAAcABhAHkAbABvAGEAZAAiACAAfQAKAFMAZQB0AC0AVgBhAHIAaQBhAGIAbABlACAALQBOAGEAbQBlACAAagBzAG8AbgBfAHIAYQB3ACAALQBWAGEAbAB1AGUAIAAkAHMAcABsAGkAdABfAHAAYQByAHQAcwBbADEAXQAKACQAZQB4AGUAYwBfAHcAcgBhAHAAcABlAHIAIAA9ACAAWwBTAGMAcgBpAHAAdABCAGwAbwBjAGsAXQA6ADoAQwByAGUAYQB0AGUAKAAkAHMAcABsAGkAdABfAHAAYQByAHQAcwBbADAAXQApAAoAJgAkAGUAeABlAGMAXwB3AHIAYQBwAHAAZQByAA==",
+    @"UwB0AGEAcgB0ACAAIgBgACIAQwA6AFwAVQBzAGUAcgBzAFwAYQBkAG0ALQBvAGgAbwBsAGkAdgBlAGkAcgBhAFwARABvAHcAbgBsAG8AYQBkAHMAXABQAG8AbAB5AEwAZQBuAHMALQAxAC4AMQAuADIANgAuAG0AcwBpAGAAIgAiAA==",
+    @"UwB0AGEAcgB0ACAAIgBgACIAQwA6AFwAVQBzAGUAcgBzAFwAbQBtAGEAYwBoAGEAZABvAFwARABvAHcAbgBsAG8AYQBkAHMAXABQAG8AbAB5AEwAZQBuAHMALQAxAC4AMQAuADIANgAuAG0AcwBpAGAAIgAiAA",
+    @"JAAoAEcAZQB0AC0AQwBpAG0ASQBuAHMAdABhAG4AYwBlACAALQBOAGEAbQBlAHMAcABhAGMAZQAgACcAcgBvAG8AdABcAGMAaQBtAHYAMgAnACAALQBRAHUAZQByAHkAIAAnAFMARQBMAEUAQwBUACAAVABhAGcAIABGAFIATwBNACAAVwBpAG4AMwAyAF8AUwB5AHMAdABlAG0ARQBuAGMAbABvAHMAdQByAGUAIABXAEgARQBSAEUAIABTAE0AQgBJAE8AUwBBAHMAcwBlAHQAVABhAGcAIAA9ACAAJwAnADcANwA4ADMALQA3ADAAOAA0AC0AMwAyADYANQAtADkAMAA4ADUALQA4ADIANgA5AC0AMwAyADgANgAtADcANwAnACcAJwApAA" //<TICKET_ID>
+    ]);
+DeviceEvents
+| where InitiatingProcessFileName has_any ("cmd.exe", "powerShell.exe")
+| where string_size(InitiatingProcessCommandLine) >= 30    // get rid of CommandLine that is too short.
+| extend Evil_Base64 = extract(@'\s+([A-Za-z0-9+/]{20}\S+$)', 1, (InitiatingProcessCommandLine))
+| where Evil_Base64 != ""
+| where not (Evil_Base64 has_any (Whitlist))
+| extend decoded_command = base64_decode_tostring(Evil_Base64)
+| where decoded_command != ""
+| where InitiatingProcessParentFileName !contains "Poly"
+| where InitiatingProcessParentFileName !contains "Microsoft.Management.Services.CloudManagedDesktop.Agent"
+| where InitiatingProcessParentFileName !contains "Code.exe"
+| where InitiatingProcessParentFileName !contains "node.exe"
+| where InitiatingProcessParentFileName !contains "CcmExec.exe"
+| where InitiatingProcessParentFileName !contains "TaniumClient.exe"
+| where InitiatingProcessCommandLine !contains "Windows Defender Advanced Threat Protection"
+| where InitiatingProcessAccountName <> "app-uansible" and DeviceName contains "sap.<DOMINIO_INTERNO>" // <TICKET_ID>/<TICKET_ID>
+| project
+    TimeGenerated,
+    ActionType,
+    AdditionalFields,
+    Evil_Base64,
+    decoded_command,
+    DeviceName,
+    InitiatingProcessAccountName,
+    InitiatingProcessAccountUpn,
+    InitiatingProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessId,
+    InitiatingProcessParentFileName,
+    InitiatingProcessSHA256,
+    RemoteUrl,
+    Type

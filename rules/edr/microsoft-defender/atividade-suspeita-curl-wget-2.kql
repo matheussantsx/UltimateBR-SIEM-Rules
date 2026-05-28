@@ -1,0 +1,78 @@
+// ============================================================
+// [Defender Endpoint] Atividade Suspeita - Curl/Wget
+// ============================================================
+//
+// Descricao:
+// Monitora comandos poweshell potencialmente maliciosos que envolvem download ou instalação de app. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      n/a
+// MITRE Techniques:   n/a
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-curl-wget-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let SuspiciousTerms = dynamic([
+    "invoke-webrequest", "iwr", "start-bitstransfer",
+    "net.webclient", "downloadfile", "http", ".com"
+    ]);
+// Exceções por trechos/URLs permitidos (whitelist)
+let AllowedCommandSubstrings = dynamic([
+    "https://<TOKEN_CLIENTE>",
+    "apps.qualys.com",
+    "https://github.com/<TOKEN_CLIENTE>-org",
+    "Invoke-WebRequest -Uri $cabDownloadUri -OutFile $CabFile",
+    "Invoke-WebRequest -Uri $url -OutFile $tempPath -ErrorAction Stop",
+    "Invoke-WebRequest -Uri $url -OutFile $tempFile -ErrorAction Stop",
+    "$metadataResponse = Invoke-RestMethod -Headers @{\"Metadata\" = \"true\" } -Method GET -Uri http://localhost:40342/metadata/instance?api-version=",
+    "C:\\Windows\\System32\\chcp.com 437",
+    "Invoke-WebRequest -Uri $url -OutFile $tempPath -UseBasicParsing -ErrorAction Stop",
+    "http://localhost/plan/api/test_utilization.php",
+    "@<DOMINIO_INTERNO>",
+    "Invoke-WebRequest -UseBasicParsing -Proxy $Proxy -Uri $downloadUri -OutFile $msiFile",
+    "Invoke-WebRequest -UseBasicParsing -Uri \"https://aka.ms/azcmagent-windows\" -TimeoutSec 30 -OutFile \"$env:TEMP\\install_windows_azcmagent.ps1\" -proxy \"http://10.205.242.1:8080\";",
+    "$response = Invoke-WebRequest -UseBasicParsing -Uri \"http://169.254.169.254/metadata/instance/compute?",
+    "Scan-Http -RemoteIP $RemoteIp -RemoteMac $Mac",
+    "$response = Invoke-WebRequest -Uri $requestUri -Method Post -ContentType \"application/ipp\" -Headers @{\"Accept-Encoding\" = \"gzip, deflate\"} -Body $Payload -UserAgent 'Msft-NDR' -TimeoutSec 3 -ErrorAction SilentlyContinue -UseBasicParsing",
+    "microsoftonline.com",
+    "windowsupdate.com",
+    "adobe.com", "curl -s http://localhost:3000/health"
+    ]);
+// Contas/identidades de serviço permitidas
+let AllowedServiceAccounts = dynamic([
+    "sistema", "system", "serviço local", "svc_discovery_dev", "svc_discovery_endpnt", "svc_controlm"
+    ]);
+// Comandos básicos de rede diagnóstica que não queremos alertar
+let AllowedCliPrefixes = dynamic(["ping ", "tnc ", "tracert", "Test-NetConnection"]);
+DeviceEvents
+| where isnotempty(AdditionalFields)
+| extend CommandRaw = tostring(AdditionalFields.Command)
+| where isnotempty(CommandRaw)
+| extend Command = tolower(CommandRaw)
+| where Command has_any (SuspiciousTerms)
+| extend Account = tolower(InitiatingProcessAccountName)
+| where isnotempty(Account) and Account !in (AllowedServiceAccounts)
+// ---- Substitui startswith_any() por encadeamento com OR ----
+| where not(
+            Command startswith "ping "
+    or Command startswith "tnc "
+    or Command startswith "tracert"
+    or Command startswith "Test-NetConnection"
+    or Command startswith "Test-Connection"
+        )
+// Remove falsos positivos por substrings permitidas
+| where not(Command has_any (AllowedCommandSubstrings))
+| project
+    TimeGenerated,
+    ActionType,
+    DeviceName,
+    Command = CommandRaw,
+    IsProcessRemoteSession,
+    InitiatingProcessAccountName,
+    InitiatingProcessAccountUpn
+| order by TimeGenerated desc

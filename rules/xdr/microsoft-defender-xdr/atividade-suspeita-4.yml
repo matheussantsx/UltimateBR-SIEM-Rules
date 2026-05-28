@@ -1,0 +1,80 @@
+title: "[Defender XDR] Atividade Suspeita"
+id: 05876402-8246-438b-8439-473387d06350
+status: experimental
+description: |
+  Monitora eventos de rede do ambiente (DeviceEvents) envolvendo URLs e Domínios reportados no MISP. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/02/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.unknown
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 7 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  let ExcludedIOCs = dynamic(["google.com", "www.msftconnecttest.com", "bit.ly", "www.dropbox.com", "tinyurl.com", "www.evernote.com", "shorturl.at", "tags.refinery89.com", "1drv.ms", "d1hyarjnwqrenh.cloudfront.net"]);
+  let MISP_Indicators =
+      ThreatIntelIndicators
+      | where TimeGenerated > ago(7d)
+      | where SourceSystem == "MISP"
+      | extend ParsedData = parse_json(Data)
+      | extend PatternString = tostring(ParsedData.pattern)
+      | extend IOC = extract(@"'([^']+)'\s*\]?$", 1, PatternString)
+      | where isnotempty(IOC) and IOC !in (ExcludedIOCs)
+      | extend Tipo_IOC = case(
+                          PatternString has "domain-name",
+                          "Domain",
+                          PatternString has "url",
+                          "URL",
+                          "Outro"
+                      )
+      | where Tipo_IOC in ("Domain", "URL")
+      | project
+          IOC, 
+          Tipo_IOC, 
+          ReportedBy = tostring(split(split(ParsedData.description, " by ")[1], " on ")[0]),
+          Confianca = ParsedData.confidence, 
+          DataReport = todatetime(ParsedData.created);
+  DeviceNetworkEvents
+  //| where TimeGenerated > ago(1h)
+  | where ActionType == "ConnectionSuccess"
+  | where isnotempty(RemoteUrl)
+  | where not(RemoteUrl has_any ("microsoftonline.com", "microsoft.com", "res.cloudinary.com"))
+  | join kind=inner (MISP_Indicators) on $left.RemoteUrl == $right.IOC
+  | extend Description = "Monitora eventos de rede do ambiente (DeviceEvents) envolvendo URLs e Domínios  reportados no MISP."
+  | project
+      TimeGenerated,
+      DeviceName,
+      RemoteUrl,
+      IOC,
+      DataReport,
+      ReportedBy,
+      Confianca,
+      InitiatingProcessAccountUpn,
+      InitiatingProcessParentFileName,
+      RemoteIP,
+      RemotePort,
+      LocalIP,
+      MachineGroup, Description
+  //comente a linha abaixo para coletar os detalhes e a listagem de devices 
+  | summarize count(DeviceName) by IOC, Description

@@ -1,0 +1,48 @@
+title: "[Defender for Identity] Movimento Lateral - Comportamento Anomalo"
+id: c87ddb89-8a07-41cb-96a7-df1a57583dba
+status: experimental
+description: |
+  This consulta Identifica abnormal Kerberos Ticket-Granting Ticket (TGT) usage and correlates it with network logons usando o Kerberos protocol. Excessive TGT requests (EventID 4769) within a short period by a single user may indicate ticket replay attacks or tentativas to abuse Kerberos for lateral movement. Combining this with EventID 4624 for network logons ensures focused Detecta de suspeito Kerberos activity.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.lateral_movement
+  - attack.t1550
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  let abnormal_tgt_usage = SecurityEvent
+      | where EventID == 4769  // Solicitação de serviço Kerberos
+      | summarize TGTUsageCount = count() by TargetUserName, bin(TimeGenerated, 1h)
+      | where TGTUsageCount > 5;  // Ajuste o limite conforme o ambiente
+  let unauthorized_access = SecurityEvent
+      | where EventID == 4624  // Logon bem-sucedido
+      | where LogonType == 3  // Logons de rede
+      | where AuthenticationPackageName == "Kerberos";
+  abnormal_tgt_usage
+  | join kind=inner (unauthorized_access) on TargetUserName
+  | project TimeGenerated, TargetUserName, TGTUsageCount, Computer, LogonType, AuthenticationPackageName
+  | order by TimeGenerated desc
+  | limit 50

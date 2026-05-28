@@ -1,0 +1,25 @@
+// ============================================================
+// [Azure] Execucao de Interpretador de Comandos / Script
+// ============================================================
+//
+// Descricao:
+// Identifica when a user creates an Azure CloudShell for first time. Monitora this activity to ensure only expected user using CloudShell
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         Low
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1059
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+AzureActivity
+| extend message = tostring(parse_json(Properties).message)
+| extend AppId = tostring(parse_json(Claims).appid)
+| where AppId contains "c44b4083-3bb0-49c1-b47d-974e53cbdf3c"
+| where OperationNameValue =~ "Microsoft.Portal/consoles/write"
+| extend timestamp = TimeGenerated, AccountCustomEntity = Caller, IPCustomEntity = CallerIpAddress

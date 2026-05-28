@@ -1,0 +1,106 @@
+// ============================================================
+// [Defender Endpoint] Movimento Lateral via Servicos Remotos - PowerShell
+// ============================================================
+//
+// Descricao:
+// Detecta instances de remote PowerShell execution, que may indicate lateral movement, remote payload delivery, or information gathering without leaving disk artifacts. Attackers often use PowerShell to execute commands remotely, leveraging its flexibility and native presence on Windows systems. This Detecta correlates alerts from Microsoft Defender for Endpoint (MDE) with detailed process execution logs to Identifica suspeito PowerShell activities originating from remote locations. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      LateralMovement, Impact, Execution
+// MITRE Techniques:   T1021, T1489, T1059
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  movimento-lateral-via-servicos-remotos-powershell.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where ProviderName contains "MDATP"
+| where AlertName contains "Suspicious PowerShell command"
+| where isnotempty(Entities) // Certifique-se de que há entidades antes de expandir
+| mv-expand ExpandedEntities = parse_json(Entities)
+| extend 
+    Entity_Type = tostring(ExpandedEntities["Type"]) // Identifica o tipo da entidade
+| extend 
+    ProcessId = tostring(ExpandedEntities["ProcessId"]),
+    CommandLine = tostring(ExpandedEntities["CommandLine"]),
+    Directory = tostring(ExpandedEntities["Directory"]),
+    CreationTimeUtc = todatetime(ExpandedEntities["CreationTimeUtc"]),
+    ImageDirectory = tostring(ExpandedEntities["ImageFile"]["Directory"]),
+    AccountName = tostring(ExpandedEntities["UserPrincipalName"]),
+    ParentProcessId = tostring(ExpandedEntities["ParentProcess"]["ProcessId"]),
+    ParentCommandLine = tostring(ExpandedEntities["ParentProcess"]["CommandLine"]),
+    DnsDomain = iff(Entity_Type == "host", tostring(ExpandedEntities["DnsDomain"]), ""),
+    HostName = iff(Entity_Type == "host", tostring(ExpandedEntities["HostName"]), ""),
+    OSFamily = iff(Entity_Type == "host", tostring(ExpandedEntities["OSFamily"]), ""),
+    OSVersion = iff(Entity_Type == "host", tostring(ExpandedEntities["OSVersion"]), ""),
+    MdatpDeviceId = iff(Entity_Type == "host", tostring(ExpandedEntities["MdatpDeviceId"]), ""),
+    FQDN = iff(Entity_Type == "host", tostring(ExpandedEntities["FQDN"]), ""),
+    AadDeviceId = iff(Entity_Type == "host", tostring(ExpandedEntities["AadDeviceId"]), ""),
+    HealthStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["HealthStatus"]), ""),
+    LastSeen = iff(Entity_Type == "host", todatetime(ExpandedEntities["LastSeen"]), datetime(null)),
+    LastExternalIpAddress = iff(Entity_Type == "host", tostring(ExpandedEntities["LastExternalIpAddress"]), ""),
+    LastIpAddress = iff(Entity_Type == "host", tostring(ExpandedEntities["LastIpAddress"]), ""),
+    OnboardingStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["OnboardingStatus"]), ""),
+    LastUpdated = todatetime(parse_json(ExtendedProperties)["LastUpdated"]),
+    IncidentId = tostring(parse_json(ExtendedProperties)["IncidentId"])
+| serialize // Garante a consistência na sequência
+| extend ProcessRank = row_number() // Numera os processos dinamicamente
+| summarize 
+    ProcessId = any(ProcessId),
+    DnsDomain = any(DnsDomain),
+    HostName = any(HostName),
+    OSFamily = any(OSFamily),
+    OSVersion = any(OSVersion),
+    MdatpDeviceId = any(MdatpDeviceId),
+    FQDN = any(FQDN),
+    HealthStatus = any(HealthStatus),
+    LastSeen = any(LastSeen),
+    LastExternalIpAddress = any(LastExternalIpAddress),
+    LastIpAddress = any(LastIpAddress),
+    OnboardingStatus = any(OnboardingStatus),
+    LastUpdated = any(LastUpdated),
+    IncidentId = any(IncidentId),
+    AlertName = any(AlertName),
+    AlertSeverity = any(AlertSeverity),
+    Description = any(Description),
+    VendorName = any(VendorName),
+    Tactics = any(Tactics),
+    Techniques = any(Techniques),
+    SubTechniques = any(SubTechniques),
+    TimeGenerated = any(TimeGenerated),
+    CommandLine = any(CommandLine),
+    ParentCommandLine = any(ParentCommandLine),
+    AccountName = any(AccountName),
+    Directory = any(Directory)
+| where isnotempty(HostName) // Filtra eventos válidos
+| project
+    TimeGenerated,
+    LastUpdated,
+    IncidentId,
+    AlertName,
+    Description,
+    AlertSeverity,
+    Tactics,
+    Techniques,
+    SubTechniques,
+    VendorName,
+    HostName,
+    DnsDomain,
+    FQDN,
+    OSFamily,
+    OSVersion,
+    HealthStatus,
+    OnboardingStatus,
+    LastIpAddress,
+    LastExternalIpAddress,
+    CommandLine,
+    ParentCommandLine,
+    MdatpDeviceId,
+    LastSeen,
+    AccountName,
+    Directory,
+    ProcessId

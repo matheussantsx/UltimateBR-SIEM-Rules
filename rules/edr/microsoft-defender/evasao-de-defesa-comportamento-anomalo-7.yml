@@ -1,0 +1,46 @@
+title: "[Defender Endpoint] Evasao de Defesa - Comportamento Anomalo"
+id: d3786ab0-21f4-469c-bf24-711f4d66a804
+status: experimental
+description: |
+  This consulta Detecta suspeito access to hidden or system files and directories in sensitive locations, como C:\Windows and C:\ProgramData. Adversaries may access or modify hidden files to evade Detecta, execute malicioso code, or maintain persistence. consulta Identifica rapid changes in file attributes, que may indicate automated or malicioso activity.
+author: UltimateBR-SIEM-Rules
+date: 2025/07/31
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1564
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 5145  // Auditoria de acesso a objetos
+  | where ObjectType == "File" or ObjectType == "Directory"
+  | where AccessMask has_any ("Hidden", "System")  // Identifica atributos ocultos ou de sistema
+  | extend SuspiciousPath = iff(ObjectName startswith "C:\\Windows" or ObjectName startswith "C:\\ProgramData", "True", "False")
+  | where SuspiciousPath == "True"  // Filtra apenas locais sensíveis
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ObjectName, AccountName, AccessMask
+  | extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+  | where Duration < 10  // Detecta mudanças rápidas em atributos
+  | order by LastSeen desc
+  | limit 50

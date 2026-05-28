@@ -1,0 +1,77 @@
+title: "[Microsoft 365] Exfiltracao para Servico Web"
+id: da9cb24c-3495-457a-9467-6407013eb108
+status: experimental
+description: |
+  Alerta quando a new IPs downloads mais de 100 files in a period de 10 minutes when source agent e a browser. In turn, reputation de IPs e consulted in OSINT sources Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.t1030
+  - attack.t1567
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  let threshold = 100;
+  let szSharePointFileOperation = "SharePointFileOperation";
+  let szOperations = dynamic(["FileDownloaded"]);
+  let ListUser = dynamic ([@"SHAREPOINT\system"]);
+  let starttime = 30d;
+  let endtime = 1d;
+  let Tiempo_IoC = 14d;
+  let HistoricalActivity =
+  OfficeActivity
+  | where TimeGenerated between (ago(starttime)..ago(endtime))
+  | where RecordType =~ szSharePointFileOperation
+  | where Operation in~ (szOperations)
+  | where UserAgent startswith "Mozilla"
+  | summarize historicalCount = count() by ClientIP, RecordType, Operation;
+  let recentActivity =
+  OfficeActivity
+    | where TimeGenerated > ago(endtime)
+    | where RecordType =~ szSharePointFileOperation
+    | where Operation in~ (szOperations)
+    | summarize min(Start_Time), max(Start_Time), recentCount = count() by ClientIP,RecordType, Operation, UserId;
+  let RareIP = 
+  recentActivity 
+  | join kind= leftanti ( HistoricalActivity ) on ClientIP, RecordType, Operation
+  | where recentCount > threshold;
+  OfficeActivity 
+  | where TimeGenerated >= ago(endtime) 
+  | where RecordType =~ szSharePointFileOperation
+  | where Operation in~ (szOperations)
+  | where UserAgent startswith "Mozilla"
+  | join kind= inner (RareIP) on ClientIP, RecordType, Operation
+  | where Start_Time between(min_Start_Time .. max_Start_Time)
+  | summarize StartTimeUtc = min(min_Start_Time), EndTimeUtc = max(max_Start_Time), OfficeObjectIdIPList = makeset(OfficeObjectId), UserAgentList = makeset(UserAgent), CountOfficeObjectId = dcount(OfficeObjectId) by bin(TimeGenerated, 10m),UserId, Operation, UserType, OfficeWorkload, Site_Url, ClientIP
+  | where CountOfficeObjectId > threshold
+  | join kind=leftouter  (
+    ThreatIntelligenceIndicator
+    | where TimeGenerated >= Tiempo_IoC
+    | where isnotnull(NetworkIP)
+    )
+  on $left.ClientIP == $right.NetworkIP
+  | project StartTimeUtc, EndTimeUtc, UserId, Operation, UserType, OfficeWorkload, Site_Url, ClientIP, OfficeObjectIdIPList, UserAgentList, CountOfficeObjectId, ThreatDescription=Description, ThreatTipe = Type, TrafficLightProtocolLevel
+  | where not (UserId in (ListUser))

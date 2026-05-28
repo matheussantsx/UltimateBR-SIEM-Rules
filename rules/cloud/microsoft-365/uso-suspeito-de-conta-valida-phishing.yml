@@ -1,0 +1,56 @@
+title: "[Microsoft 365] Uso Suspeito de Conta Valida - Phishing"
+id: 05d74fff-9625-4022-8b33-932bd67077a3
+status: experimental
+description: |
+  Often times after initial compromise attackers create inbox rules to delete e-mails that contain certain keywords. This e done so as to limit ability to warn compromised usuarios that they've been compromised. Below e a sample consulta that tries to Detecta this. Reference: https://www.reddit.com/r/sysadmin/comments/7kyp0a/recent_phishing_attempts_my_experience_and_what/ Revision update: <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.defense_evasion
+  - attack.t1078
+  - attack.t1098
+  - attack.t1562
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  let Keywords = dynamic(["helpdesk", " alert", " suspicious", "fake", "malicious", "phishing", "spam", "do not click", "do not open", "hijacked", "Fatal"]);
+  OfficeActivity
+  | where Operation =~ "New-InboxRule"
+  | where Parameters has "Deleted Items" or Parameters has "Junk Email" 
+  | extend Events=todynamic(Parameters)
+  | parse Events  with * "SubjectContainsWords" SubjectContainsWords '}'*
+  | parse Events  with * "BodyContainsWords" BodyContainsWords '}'*
+  | parse Events  with * "SubjectOrBodyContainsWords" SubjectOrBodyContainsWords '}'*
+  | where SubjectContainsWords has_any (Keywords)
+   or BodyContainsWords has_any (Keywords)
+   or SubjectOrBodyContainsWords has_any (Keywords)
+  | extend ClientIPAddress = case( ClientIP has ".", tostring(split(ClientIP,":")[0]), ClientIP has "[", tostring(trim_start(@'[[]',tostring(split(ClientIP,"]")[0]))), ClientIP )
+  | extend Keyword = iff(isnotempty(SubjectContainsWords), SubjectContainsWords, (iff(isnotempty(BodyContainsWords),BodyContainsWords,SubjectOrBodyContainsWords )))
+  | extend RuleDetail = case(OfficeObjectId contains '/' , tostring(split(OfficeObjectId, '/')[-1]) , tostring(split(OfficeObjectId, '\\')[-1]))
+  | summarize count(), StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated) by  Operation, UserId, ClientIPAddress, ResultStatus, Keyword, OriginatingServer, OfficeObjectId, RuleDetail
+  | extend timestamp = StartTimeUtc,  IPCustomEntity = ClientIPAddress, AccountCustomEntity = UserId , HostCustomEntity =  OriginatingServer

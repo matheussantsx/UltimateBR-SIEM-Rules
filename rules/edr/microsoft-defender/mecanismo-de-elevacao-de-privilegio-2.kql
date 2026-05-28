@@ -1,0 +1,124 @@
+// ============================================================
+// [Defender Endpoint] Mecanismo de Elevacao de Privilegio
+// ============================================================
+//
+// Descricao:
+// This alert indicates that an executable file (EXE) on system has loaded a Dynamic Link Library (DLL) file that e not expected or typically associados com its execution. This behavior e often linked to DLL hijacking or DLL injection techniques used by attackers to execute malicioso code, escalate privileges, or bypass security mechanisms. alert serves as a warning for potentially malicioso activity or unauthorized modifications to system normal behavior. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      PrivilegeEscalation, DefenseEvasion, Persistence
+// MITRE Techniques:   T1548, T1574
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  mecanismo-de-elevacao-de-privilegio-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where DisplayName == "An executable file loaded an unexpected DLL file"
+| where isnotempty(Entities) // Certifique-se de que há entidades
+| mv-expand ExpandedEntities = parse_json(Entities)
+| extend 
+    Entity_Type = tostring(ExpandedEntities["Type"])
+| extend 
+    ProcessId = iff(Entity_Type == "process", tostring(ExpandedEntities["ProcessId"]), ""),
+    CommandLine = iff(Entity_Type == "process", tostring(ExpandedEntities["CommandLine"]), ""),
+    CreationTimeUtc = iff(Entity_Type == "process", todatetime(ExpandedEntities["CreationTimeUtc"]), datetime(null)),
+    ImageDirectory = iff(Entity_Type == "process", tostring(ExpandedEntities["ImageFile"]["Directory"]), ""),
+    ImageName = iff(Entity_Type == "process", tostring(ExpandedEntities["ImageFile"]["Name"]), ""),
+    ImageSHA256 = iff(Entity_Type == "process", tostring(ExpandedEntities["ImageFile"]["FileHashes"][2]["Value"]), ""),
+    ParentProcessId = iff(Entity_Type == "process", tostring(ExpandedEntities["ParentProcess"]["ProcessId"]), ""),
+    ParentCommandLine = iff(Entity_Type == "process", tostring(ExpandedEntities["ParentProcess"]["CommandLine"]), ""),
+    ParentImageDirectory = iff(Entity_Type == "process", tostring(ExpandedEntities["ParentProcess"]["ImageFile"]["Directory"]), ""),
+    ParentImageName = iff(Entity_Type == "process", tostring(ExpandedEntities["ParentProcess"]["ImageFile"]["Name"]), ""),
+    ParentImageSHA256 = iff(Entity_Type == "process", tostring(ExpandedEntities["ParentProcess"]["ImageFile"]["FileHashes"][2]["Value"]), ""),
+    Directory = iff(Entity_Type == "file", tostring(ExpandedEntities["Directory"]), ""),
+    FileName = iff(Entity_Type == "file", tostring(ExpandedEntities["Name"]), ""),
+    FileSHA256 = iff(Entity_Type == "file", tostring(ExpandedEntities["FileHashes"][2]["Value"]), ""),
+    DnsDomain = iff(Entity_Type == "host", tostring(ExpandedEntities["DnsDomain"]), ""),
+    HostName = iff(Entity_Type == "host", tostring(ExpandedEntities["HostName"]), ""),
+    OSFamily = iff(Entity_Type == "host", tostring(ExpandedEntities["OSFamily"]), ""),
+    OSVersion = iff(Entity_Type == "host", tostring(ExpandedEntities["OSVersion"]), ""),
+    MdatpDeviceId = iff(Entity_Type == "host", tostring(ExpandedEntities["MdatpDeviceId"]), ""),
+    FQDN = iff(Entity_Type == "host", tostring(ExpandedEntities["FQDN"]), ""),
+    AadDeviceId = iff(Entity_Type == "host", tostring(ExpandedEntities["AadDeviceId"]), ""),
+    HealthStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["HealthStatus"]), ""),
+    LastSeen = iff(Entity_Type == "host", todatetime(ExpandedEntities["LastSeen"]), datetime(null)),
+    LastExternalIpAddress = iff(Entity_Type == "host", tostring(ExpandedEntities["LastExternalIpAddress"]), ""),
+    LastIpAddress = iff(Entity_Type == "host", tostring(ExpandedEntities["LastIpAddress"]), ""),
+    AvStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["AvStatus"]), ""),
+    OnboardingStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["OnboardingStatus"]), "")
+| summarize 
+    Process1_CommandLine = any(CommandLine),
+    Process1_CreationTimeUtc = any(CreationTimeUtc),
+    Process1_ImageDirectory = any(ImageDirectory),
+    Process1_ImageName = any(ImageName),
+    Process1_ImageSHA256 = any(ImageSHA256),
+    Process1_ParentProcessId = any(ParentProcessId),
+    Process1_ParentCommandLine = any(ParentCommandLine),
+    Process1_ParentImageDirectory = any(ParentImageDirectory),
+    Process1_ParentImageName = any(ParentImageName),
+    Process1_ParentImageSHA256 = any(ParentImageSHA256),
+    File_Directory = any(Directory),
+    File_Name = any(FileName),
+    File_SHA256 = any(FileSHA256),
+    Host_DnsDomain = any(DnsDomain),
+    Host_HostName = any(HostName),
+    Host_OSFamily = any(OSFamily),
+    Host_OSVersion = any(OSVersion),
+    Host_MdatpDeviceId = any(MdatpDeviceId),
+    Host_FQDN = any(FQDN),
+    Host_AadDeviceId = any(AadDeviceId),
+    Host_HealthStatus = any(HealthStatus),
+    Host_LastSeen = any(LastSeen),
+    Host_LastExternalIpAddress = any(LastExternalIpAddress),
+    Host_LastIpAddress = any(LastIpAddress),
+    Host_AvStatus = any(AvStatus),
+    Host_OnboardingStatus = any(OnboardingStatus),
+    AlertName = any(AlertName),
+    AlertSeverity = any(AlertSeverity),
+    Description = any(Description),
+    VendorName = any(VendorName),
+    Tactics = any(Tactics),
+    Techniques = any(Techniques),
+    SubTechniques = any(SubTechniques),
+    TimeGenerated = any(TimeGenerated)
+| where isnotempty(Process1_ImageName) or isnotempty(File_Name) or isnotempty(Host_HostName)
+| project
+    TimeGenerated,
+    Process1_CreationTimeUtc,
+    AlertName,
+    Description,
+    AlertSeverity,
+    Tactics,
+    Techniques,
+    SubTechniques,
+    VendorName,
+    Host_HostName,
+    Host_DnsDomain,
+    Host_FQDN,
+    Host_OSFamily,
+    Host_OSVersion,
+    Host_HealthStatus,
+    Host_AvStatus,
+    Host_OnboardingStatus,
+    Host_LastIpAddress,
+    Host_LastExternalIpAddress,
+    Process1_ImageDirectory,
+    Process1_ImageName,
+    Process1_CommandLine,
+    Process1_ImageSHA256,
+    Process1_ParentProcessId,
+    Process1_ParentImageDirectory,
+    Process1_ParentImageName,
+    Process1_ParentCommandLine,
+    Process1_ParentImageSHA256,
+    File_Directory,
+    File_Name,
+    File_SHA256,
+    Host_MdatpDeviceId,
+    Host_AadDeviceId,
+    Host_LastSeen

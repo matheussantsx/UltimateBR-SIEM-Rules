@@ -1,0 +1,26 @@
+// ============================================================
+// [Defender MCAS] Possivel Exfiltracao por Canal C2
+// ============================================================
+//
+// Descricao:
+// Detecta security alerts from Microsoft Cloud App Security (MCAS) indicating activity from a botnet-associated IPs address. This may suggest C2 comunicacao, credential theft, or malware infections. Investigate affected user conta and IPs address, correlate with other security events, and take mitigation actions como blocking IPs or resetting credentials if necessary. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Cloud Apps (MCAS)
+// Severidade:         High
+// MITRE Tactics:      Exfiltration, ResourceDevelopment, CommandAndControl
+// MITRE Techniques:   T1041, T1071, T1584
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  possivel-exfiltracao-por-canal-c2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where ProviderName == "MCAS"  // Microsoft Cloud App Security alerts
+| where AlertName has "Activity from a botnet-associated IP address"
+| extend Account = tostring(parse_json(Entities)[0].Name),
+         IPAddress = tostring(parse_json(Entities)[1].Address)
+| project TimeGenerated, AlertName, Account, IPAddress, CompromisedEntity, SystemAlertId, Description
+| order by TimeGenerated desc

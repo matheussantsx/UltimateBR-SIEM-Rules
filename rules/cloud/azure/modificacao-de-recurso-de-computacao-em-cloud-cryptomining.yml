@@ -1,10 +1,10 @@
 title: "[Azure] Modificacao de Recurso de Computacao em Cloud - Cryptomining"
-id: 12a8f7ec-b567-4a51-a985-67b53ebb6a73
+id: 2f63571e-ae9d-4906-a5f0-12d81ce2c6c9
 status: experimental
 description: |
   Identifica a criacao de large size/expensive VMs (GPU or with large no de virtual CPUs) no Azure. Adversario pode criar novas ou atualizar existentes maquinas virtuais tamanhos to evadir defesas or use it for fins de cryptomining. For Windows/Linux Vm tamanhos - https://docs.microsoft.com/azure/virtual-machines/windows/tamanhos Azure VM Naming Conventions - https://docs.microsoft.com/azure/virtual-machines/vm-naming-conventions
 author: UltimateBR-SIEM-Rules
-date: 2025/07/10
+date: 2022/12/30
 references:
   - https://attack.mitre.org/
 tags:
@@ -23,26 +23,26 @@ fields:
   - TimeGenerated
 falsepositives:
   - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
-level: high
+level: low
 # --------------------------------------------------------------
 # Metadados operacionais (Microsoft Sentinel)
 # --------------------------------------------------------------
 # Recorrencia sugerida (queryFrequency): 1 dia(s)
 # Janela de dados (queryPeriod / lookup): 1 dia(s)
-# Severidade original: High
+# Severidade original: Low
 # Vendor: Microsoft | Produto: Azure Activity
 # --------------------------------------------------------------
 kql: |
   let tokens = dynamic(["416","208","128","120","96","80","72","64","48","44","40","g5","gs5","g4","gs4","nc12","nc24","nv12"]);
-    let operationList = dynamic(["microsoft.compute/virtualmachines/write", "microsoft.resources/deployments/write"]);
-    AzureActivity
-    | where tolower(OperationNameValue) in (operationList)
-    | where ActivityStatusValue == "Accepted" 
-    | where isnotempty(Properties)
-    | extend vmSize = tolower(tostring(parse_json(tostring(parse_json(tostring(parse_json(tostring(parse_json(Properties).responseBody)).properties)).hardwareProfile)).vmSize))
-    | where isnotempty(vmSize)
-    | where vmSize has_any (tokens) 
-    | extend ComputerName = tostring(parse_json(tostring(parse_json(tostring(parse_json(tostring(parse_json(Properties).responseBody)).properties)).osProfile)).computerName)
-    | extend clientIpAddress = tostring(parse_json(HTTPRequest).clientIpAddress)
-    | project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ComputerName, vmSize
-    | extend timestamp = TimeGenerated, AccountCustomEntity = Caller, IPCustomEntity = CallerIpAddress
+  let operationList = dynamic(["Create or Update Virtual Machine", "Create Deployment"]);
+  AzureActivity
+  | where OperationNameValue in (operationList)
+  | where ActivityStatusValue == "Accepted" 
+  | where isnotempty(Properties)
+  | extend vmSize = tolower(tostring(parse_json(tostring(parse_json(tostring(parse_json(tostring(parse_json(Properties).responseBody)).properties)).hardwareProfile)).vmSize))
+  | where isnotempty(vmSize)
+  | where vmSize has_any (tokens) 
+  | extend ComputerName = tostring(parse_json(tostring(parse_json(tostring(parse_json(tostring(parse_json(Properties).responseBody)).properties)).osProfile)).computerName)
+  | extend clientIpAddress = tostring(parse_json(HTTPRequest).clientIpAddress)
+  | project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ComputerName, vmSize
+  | extend timestamp = TimeGenerated, AccountCustomEntity = Caller, IPCustomEntity = CallerIpAddress

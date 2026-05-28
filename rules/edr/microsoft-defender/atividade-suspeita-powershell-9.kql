@@ -1,0 +1,26 @@
+// ============================================================
+// [Defender Endpoint] Atividade Suspeita - PowerShell
+// ============================================================
+//
+// Descricao:
+// Identifica processes that tentativas to access or manipulate clipboard data. Use Case uses: - Monitora Processes: powershell.exe, cmd.exe, python.exe, etc. - suspeito Commands: Get-Clipboard, clip.exe, among other commands known to access or export clipboard data. - Data Export or Redirection: Evidence de output manipulation with commands como > or export, que may indicate exfiltration de sensitive data. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Collection
+// MITRE Techniques:   T1115
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  atividade-suspeita-powershell-9.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceProcessEvents
+| where FileName has_any ("powershell.exe", "cmd.exe", "python.exe", "wscript.exe", "cscript.exe")  // Processos comuns usados para captura de dados da área de transferência
+| where ProcessCommandLine has_any ("Get-Clipboard", "clip.exe", "powershell -command Get-Clipboard", "CLIP")  // Comandos que acessam a área de transferência
+| extend IsSuspicious = iff(ProcessCommandLine contains "export" or ProcessCommandLine contains ">", "True", "False")  // Detecta exportação de dados
+| summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by DeviceName, AccountName, FileName, ProcessCommandLine,InitiatingProcessParentFileName 
+| order by LastSeen desc
+| limit 50

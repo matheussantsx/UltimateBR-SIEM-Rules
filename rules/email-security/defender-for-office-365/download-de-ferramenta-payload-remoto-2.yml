@@ -1,0 +1,68 @@
+title: "[Defender O365] Download de Ferramenta / Payload Remoto"
+id: f4c97fc1-25c2-407b-ba29-2eef831e2539
+status: experimental
+description: |
+  Identifica when executable file types uploaded to Office services como SharePoint and OneDrive. List currently includes 'exe', 'inf', 'gzip', 'cmd', 'bat' file extensions. Additionally, Identifica when a given user e uploading these files to another usuarios workspace. This may indication de a staging location for malware or other malicioso activity. <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/26
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.lateral_movement
+  - attack.t1105
+  - attack.t1570
+logsource:
+  product: m365
+  service: defender-office
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 8 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Defender for Office 365
+# --------------------------------------------------------------
+kql: |
+  // a threshold can be enabled, see commented line below for PrevSeenCount
+  let threshold = 2;
+  let uploadOp = 'FileUploaded';
+  // Extensions that are interesting. Add/Remove to this list as you see fit
+  let execExt = dynamic(['exe', 'inf', 'gzip', 'cmd', 'bat']);
+  let starttime = 8d;
+  let endtime = 1d;
+  OfficeActivity | where TimeGenerated >= ago(endtime)
+  // Limited to File Uploads due to potential noise, comment out the Operation statement below to include any operation type
+  // Additional, but potentially noisy operation types that include Uploads and Downloads can be included by adding the following - Operation contains "upload" or Operation contains "download"
+  | where Operation =~ uploadOp
+  | where SourceFileExtension has_any (execExt)
+  | project TimeGenerated, OfficeId, OfficeWorkload, RecordType, Operation, UserType, UserKey, UserId, ClientIP, UserAgent, Site_Url, SourceRelativeUrl, SourceFileName
+  | join kind= leftanti (
+  OfficeActivity | where TimeGenerated between (ago(starttime) .. ago(endtime))
+  | where Operation =~ uploadOp
+  | where SourceFileExtension has_any (execExt)
+  | summarize SourceRelativeUrl = make_set(SourceRelativeUrl, 100000), UserId = make_set(UserId, 100000) , PrevSeenCount = count() by SourceFileName
+  // To exclude previous matches when only above a specific count, change threshold above and uncomment the line below
+  //| where PrevSeenCount > threshold
+  | mvexpand SourceRelativeUrl, UserId
+  | extend SourceRelativeUrl = tostring(SourceRelativeUrl), UserId = tostring(UserId)
+  ) on SourceFileName, SourceRelativeUrl, UserId
+  | extend SiteUrlUserFolder = tolower(split(Site_Url, '/')[-2])
+  | extend UserIdUserFolderFormat = tolower(replace_regex(UserId, '@|\\.', '_'))
+  // identify when UserId is not a match to the specific site url personal folder reference
+  | extend UserIdDiffThanUserFolder = iff(Site_Url has '/personal/' and SiteUrlUserFolder != UserIdUserFolderFormat, true , false )
+  | summarize TimeGenerated = make_list(TimeGenerated, 100000), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated),
+  UserAgents = make_list(UserAgent, 100000), OfficeIds = make_list(OfficeId, 100000), SourceRelativeUrls = make_list(SourceRelativeUrl, 100000), FileNames = make_list(SourceFileName, 100000)
+  by OfficeWorkload, RecordType, Operation, UserType, UserKey, UserId, ClientIP, Site_Url, SiteUrlUserFolder, UserIdUserFolderFormat, UserIdDiffThanUserFolder
+  | extend AccountName = tostring(split(UserId, "@")[0]), AccountUPNSuffix = tostring(split(UserId, "@")[1])

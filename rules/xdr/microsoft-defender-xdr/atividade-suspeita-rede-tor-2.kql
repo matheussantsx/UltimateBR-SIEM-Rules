@@ -1,0 +1,48 @@
+// ============================================================
+// [Defender XDR] Atividade Suspeita - Rede TOR
+// ============================================================
+//
+// Descricao:
+// Detecta conexoes de IPs encontrados em rede TOR nos with Microsoft Defender XDR logs. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender XDR
+// Severidade:         Medium
+// MITRE Tactics:      CommandAndControl
+// MITRE Techniques:   T1090, T1205
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-rede-tor-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ConsultedTime = ago(1h);
+let TorRelayData1 = 
+    externaldata(exit_node: string) 
+    [@"https://raw.githubusercontent.com/SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst"] 
+    with (format="txt")
+    | summarize by exit_node;
+let TorRelayData2 = 
+    externaldata(exit_node: string) 
+    [@"https://check.torproject.org/exit-addresses"] 
+    with (format="txt")
+    | summarize by exit_node;
+let AllTorRelays = union TorRelayData1, TorRelayData2
+    | summarize by exit_node;
+AllTorRelays
+| join kind=inner (
+    DeviceNetworkEvents
+    | where TimeGenerated > ConsultedTime
+    | project DeviceId, TimeGenerated, LocalIP, RemoteIP, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessFolderPath
+) on $left.exit_node == $right.RemoteIP
+| join kind=inner (
+    DeviceInfo
+    | distinct DeviceId, PublicIP, DeviceName
+) on DeviceId
+| join kind=inner (
+    DeviceLogonEvents
+    | summarize arg_max(TimeGenerated, *) by DeviceId  // Get the most recent logon per device
+    | project DeviceId, AccountName, LogonTimeGenerated = TimeGenerated, AccountSid
+) on DeviceId
+| project TimeGenerated, DeviceId, DeviceName, LocalPublicIP = PublicIP, LocalIP, TorIP = exit_node, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessFolderPath, AccountName, AccountSid

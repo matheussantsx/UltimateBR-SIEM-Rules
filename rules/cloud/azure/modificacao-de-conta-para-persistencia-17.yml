@@ -1,0 +1,68 @@
+title: "[Azure] Modificacao de Conta para Persistencia"
+id: 581b2085-510c-41ed-91c1-4786d723ef90
+status: experimental
+description: |
+  Este caso de uso monitora todas as alterações realizadas em aplicativos empresariais, atributos de segurança personalizados e configurações de usuário dentro do ambiente. Ele identifica a criação, modificação ou exclusão dessas configurações e gera um alerta caso a ação seja executada por um usuário não autorizado. Esse monitoramento é essencial para garantir a integridade das configurações de segurança e evitar acessos indevidos ou modificações não planejadas. <comentario removido na anonimizacao> <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/16
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let InfraTeam = _GetWatchlist('<WATCHLIST_INFRATEAM_CUSTOMIZAR>')
+      | project user;
+  let DeviceInfo = 
+      IdentityLogonEvents
+      | where isnotempty(DeviceName)
+      | summarize userVistoEm = make_set(DeviceName, 5) by AccountUpn;
+  AuditLogs
+  | where Category == "ApplicationManagement"
+  | where OperationName in ("Add policy to application", "Remove policy from application", "Update application")
+  | where Identity !in ("AAD App Management")
+  | mv-expand TargetResources  
+  | extend
+      ObjetoAlterado = iff(isnotnull(TargetResources.displayName), tostring(TargetResources.displayName), tostring(TargetResources.userPrincipalName)),
+      TipodoObjeto = tostring(TargetResources.type),
+      AlteradoPor = tostring(InitiatedBy.user.userPrincipalName),
+      IPAddress = tostring(InitiatedBy.user.ipAddress),
+      modifiedProperties = TargetResources.modifiedProperties
+  | where AlteradoPor !in (InfraTeam)
+  | where Identity <> "Power Virtual Agents Service" //exceção atualização da própria microsoft
+  | lookup kind=leftouter DeviceInfo on $left.AlteradoPor == $right.AccountUpn
+  | extend Description = "monitora as alterações realizadas em aplicativos empresariais, atributos de segurança personalizados e configurações de usuário dentro do ambiente"
+  | project-reorder
+      TimeGenerated,
+      Identity,
+      Category,
+      OperationName,
+      TipodoObjeto,
+      ObjetoAlterado,
+      AlteradoPor,
+      IPAddress,
+      modifiedProperties,
+      userVistoEm

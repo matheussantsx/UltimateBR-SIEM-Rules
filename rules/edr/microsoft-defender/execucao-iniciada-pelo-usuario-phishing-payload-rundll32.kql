@@ -1,0 +1,31 @@
+// ============================================================
+// [Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload) - Rundll32
+// ============================================================
+//
+// Descricao:
+// Dark Side RansomWare Identifica Identifica when DarlSide Ransomware e executed on device. Revision update: <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1204
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload-rundll32.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// DarkSide Ransomware Detection
+// This rule aims to identify DarkSide ransomware activities. 
+// The scan identifies when DarkSide ransomware is executed on the device, 
+// encrypting files and spreading ransom notes across folders.
+
+DeviceProcessEvents
+| where FileName =~ "rundll32.exe"
+| where ProcessCommandLine matches regex @".dll,#(?:1|3)\s+worker[0-9]+\s+job[0-9]+-[0-9]{4,}"
+| extend SuspiciousCommand = iff(ProcessCommandLine has_any ("#1", "#3", "worker", "job"), true, false)
+| where SuspiciousCommand == true
+| project Timestamp, DeviceName, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessAccountName, AccountDomain, AccountSid
+| sort by Timestamp desc

@@ -1,0 +1,44 @@
+title: "[Defender XDR] Execucao de Interpretador de Comandos / Script"
+id: 96c09a91-42c2-4084-b5e5-917237bee596
+status: experimental
+description: |
+  Identifica SolarWinds SUNBURST and SUPERNOVA backdoor file hash IOCs in DeviceFileEvents Referencias: - https://www.fireeye.com/blog/threat-research/2020/12/evasive-attacker-leverages-solarwinds-supply-chain-compromises-with-sunburst-backdoor.html - https://gist.github.com/olafhartong/71ffdd4cab4b6acd5cbcd1a0691ff82f Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.persistence
+  - attack.initial_access
+  - attack.t1195
+  - attack.t1059
+  - attack.t1546
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  let SunburstMD5=dynamic(["b91ce2fa41029f6955bff20079468448","02af7cec58b9a5da1c542b5a32151ba1","2c4a910a1299cdae2a4e55988a2f102e","846e27a652a5e1bfbd0ddd38a16dc865","4f2eb62fa529c0283b28d05ddd311fae"]);
+  let SupernovaMD5="56ceb6d0011d87b6e4d7023d7ef85676";
+  DeviceFileEvents
+  | where MD5 in(SunburstMD5) or MD5 in(SupernovaMD5)
+  | extend timestamp = TimeGenerated, Account = iff(isnotempty(InitiatingProcessAccountUpn), InitiatingProcessAccountUpn, InitiatingProcessAccountName),AlgorithmEntity = "MD5" ,FileHashEntity = MD5

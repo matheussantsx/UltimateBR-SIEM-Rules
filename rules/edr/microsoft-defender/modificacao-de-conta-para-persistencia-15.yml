@@ -1,0 +1,48 @@
+title: "[Defender Endpoint] Modificacao de Conta para Persistencia"
+id: 6f9ce1a9-2973-4532-9399-075e17f8fa32
+status: experimental
+description: |
+  Identifica interactive logons using credentials como "admlocal" and "administrador", being "administrador" most critical one as it was used during incident. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1098
+  - attack.t1548
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // Breaks down the top interactive logged on user for each machine.
+  // you can look for a specific user by using the line in comment of where AccountName
+  DeviceLogonEvents
+  //| where AccountName == "adm-"
+  | where AccountName startswith "administrador" or AccountName == "admlocal"
+  | where LogonType in ("Interactive","CachedInteractive") and ActionType == "LogonSuccess"
+  | extend parsed = parse_json(AdditionalFields)
+  | extend Localcheck = tostring(parsed.IsLocalLogon)
+  | where Localcheck notcontains "false"
+  | summarize timesloggedon=count() by TimeGenerated,DeviceName,AccountName,ActionType, tostring(AdditionalFields), InitiatingProcessAccountDomain, InitiatingProcessCommandLine, InitiatingProcessFolderPath, MachineGroup, RemoteIP
+  | summarize arg_max(timesloggedon,*) by DeviceName

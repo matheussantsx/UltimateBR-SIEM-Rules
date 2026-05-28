@@ -1,0 +1,54 @@
+title: "[Entra ID] Uso Suspeito de Conta Valida"
+id: 75b5e414-797f-4e7f-b0e1-a30b8f9fdfab
+status: experimental
+description: |
+  Identifica a list de IPs addresses with a minimum numbe(default de 5) de falho logon tentativas to AWS Console. Uses that list to Identifica any bem-sucedido Azure Active Directory logons from these IPs within same timeframe.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.credential_access
+  - attack.t1078
+  - attack.t1110
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  //Adjust this threshold to fit environment
+  let  signin_threshold = 5; 
+  //Make a list of IPs with failed AWS console logins
+  let aws_fails = AWSCloudTrail
+  | where EventName == "ConsoleLogin"
+  | extend LoginResult = tostring(parse_json(ResponseElements).ConsoleLogin) 
+  | where LoginResult != "Success"
+  | where SourceIpAddress != "127.0.0.1"
+  | summarize count() by SourceIpAddress
+  | where count_ >  signin_threshold
+  | summarize make_list(SourceIpAddress);
+  //See if any of those IPs have sucessfully logged into Azure AD.
+  SigninLogs
+  | where ResultType !in ("0", "50125", "50140")
+  | where IPAddress in (aws_fails) 
+  | extend Reason = "Multiple failed AWS Console logins from IP address"
+  | extend timestamp = TimeGenerated, AccountCustomEntity = UserPrincipalName, IPCustomEntity = IPAddress

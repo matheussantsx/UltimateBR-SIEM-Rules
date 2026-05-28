@@ -1,0 +1,47 @@
+title: "[Defender Endpoint] Execucao via Binario Assinado (LOLBin) - Rundll32"
+id: 53665d37-5320-4452-85cd-7b5eeb945910
+status: experimental
+description: |
+  This consulta Detecta potentially malicioso executions de rundll32.exe with suspeito command-line arguments, como.hta, javascript:, or url.dll. Adversaries often abuse rundll32.exe to execute scripts or malicioso payloads in a stealthy manner. consulta also Identifica short-lived processes (under 30 seconds), que may indicate automated execution or testing de malicioso commands.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1218
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688  // Evento de criação de processo
+  | where NewProcessName has "rundll32.exe"
+  | extend IsSuspicious =
+      iff(CommandLine has_any (".hta", "javascript:", "script:", "url.dll", "download", "http"), "True", "False")
+  | where IsSuspicious == "True"  // Filtra apenas execuções suspeitas
+  | extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai apenas o nome do processo pai
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName
+  | extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+  | where Duration < 30  // Detecta execuções de curta duração, que podem indicar execução automatizada
+  | order by LastSeen desc
+  | limit 50

@@ -1,0 +1,52 @@
+title: "[Sentinel UEBA] Uso Suspeito de Conta Valida"
+id: d76d1bbf-8bf4-432c-9552-a5a44a3e45de
+status: experimental
+description: |
+  Anomaly Rules generate events in Anomalies table. This scheduled rule tries to Detecta Anomalies that not usual, they could a type de Anomaly that has recently been activated, or an infrequent type. Detecta Anomaly should reviewed, if it e relevant enough, eventually a separate scheduled Analytics Rule could created specifically for that Anomaly Type, so an alert and/or incident e generated everytime that type de Anomaly happens. Revision update: <TICKET_ID> <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.persistence
+  - attack.lateral_movement
+  - attack.exfiltration
+  - attack.t1078
+  - attack.t0859
+  - attack.t1041
+logsource:
+  product: azure
+  service: sentinel-ueba
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 4 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Sentinel UEBA
+# --------------------------------------------------------------
+kql: |
+  // You can leave out Anomalies that are already monitored through other Analytics Rules
+  let _MonitoredRules = dynamic([""]);
+  let query_frequency = 1h;
+  let query_lookback = 3d;
+  Anomalies
+  | where TimeGenerated > ago(query_frequency)
+  | where not(RuleName has_any (_MonitoredRules))
+  | join kind = leftanti (
+      Anomalies
+      | where TimeGenerated between (ago(query_frequency + query_lookback)..ago(query_frequency))
+      | distinct RuleName
+  ) on RuleName

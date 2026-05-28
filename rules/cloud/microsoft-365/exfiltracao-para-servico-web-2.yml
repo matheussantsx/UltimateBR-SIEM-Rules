@@ -1,0 +1,82 @@
+title: "[Microsoft 365] Exfiltracao para Servico Web"
+id: 7910edd2-4b67-4d25-8e9f-0429640299d9
+status: experimental
+description: |
+  Identifica instances onde numero de documents uploaded from devices associados com previously unseen user agents exceeds a specified threshold (default e 60). It distinguishes between recent activity (within last dias) and historical activity, focusing specifically on "SharePointFileOperation" and "FileUploaded" operation. If a user agent has exceeded threshold de uploads today and has no historical activity, it triggers alerts for further investigation. Revision update: <TICKET_ID> <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/11/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.t1030
+  - attack.t1567
+  - attack.t1537
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 7 dia(s)
+# Janela de dados (queryPeriod / lookup): 7 dia(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  // Set the threshold for the number of document uploads from unseen user agents
+  let threshold = 60;
+  // Define constants for the SharePoint file operation and the specific operation of interest
+  let szSharePointFileOperation = "SharePointFileOperation";
+  let szOperations = "FileUploaded";
+  // Define the time range for historical and recent activity
+  let starttime = 7d;
+  let endtime = 7d;
+  // Identify historical activity within the defined time range
+  let historicalActivity =
+  OfficeActivity
+  | where TimeGenerated between(ago(starttime)..ago(endtime)) // Historical data from the last day
+  | where RecordType =~ szSharePointFileOperation // Filter for SharePoint file operations
+  | where Operation in~ (szOperations) // Focus on the specified operation (FileUploaded)
+  | where isnotempty(UserAgent) // Ensure UserAgent is not empty
+  | summarize historicalCount = count() by UserAgent, RecordType, Operation; // Count uploads by UserAgent
+  // Identify recent activity within the defined end time
+  let recentActivity = OfficeActivity
+  | where RecordType =~ szSharePointFileOperation // Filter for SharePoint file operations
+  | where Operation in~ (szOperations) // Focus on the specified operation (FileUploaded)
+  | where TimeGenerated > ago(endtime) // Recent data (only from the last day)
+  | where isnotempty(UserAgent) // Ensure UserAgent is not empty
+  | summarize min(Start_Time), max(Start_Time), recentCount = count() by UserAgent, RecordType, Operation; // Summarize recent activity by UserAgent
+  // Identify rare user agents that have recent activity but no historical activity
+  let RareUserAgent = recentActivity 
+  | join kind=leftanti (historicalActivity) on UserAgent // Keep only those user agents not found in historical activity
+  | order by recentCount desc, UserAgent // Order by recent count of uploads, then by UserAgent
+  | where recentCount > threshold; // Filter to keep only user agents with uploads exceeding the threshold
+  // Main query to gather details of the identified rare user agents
+  OfficeActivity 
+  | where TimeGenerated > ago(endtime) // Recent activity only
+  | where RecordType =~ szSharePointFileOperation // Filter for SharePoint file operations
+  | where Site_Url contains "https://<SHAREPOINT_INTERNO>" // Specify the site URL to filter (adjust as necessary)
+  | where Operation in~ (szOperations) // Focus on the specified operation (FileUploaded)
+  | where isnotempty(UserAgent) // Ensure UserAgent is not empty
+  | join kind=inner (RareUserAgent) on UserAgent, RecordType, Operation // Join with the rare user agents identified earlier
+  | where Start_Time between(min_Start_Time .. max_Start_Time) // Filter activity within the recent activity time range
+  | summarize StartTimeUtc = min(min_Start_Time), EndTimeUtc = max(max_Start_Time) // Summarize start and end times of uploads
+      by RecordType, Operation, UserAgent, UserType, UserId, ClientIP, OfficeWorkload, Site_Url, OfficeObjectId, UserAgentSeenCount = recentCount, SourceFileExtension, SourceFileName
+  | extend timestamp = StartTimeUtc, AccountCustomEntity = UserId, IPCustomEntity = ClientIP, URLCustomEntity = Site_Url // Extend fields for custom entity mapping
+  | order by UserAgentSeenCount desc, UserAgent asc, Operation asc, UserId asc // Order results for easier readability
+  | summarize files = make_set(SourceFileName), count() // Create a set of uploaded file names and count occurrences
+      by AccountCustomEntity, IPCustomEntity, URLCustomEntity, Operation, UserAgent
+  | where count_ >= threshold // Final filter to keep only those results that meet the upload count threshold
+  | where AccountCustomEntity has_any ("<DOMINIO_INTERNO>","app@sharepoint") // Consirer only these domains, external users are used in U118-C

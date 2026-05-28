@@ -1,0 +1,73 @@
+title: "[AD / Windows] Persistencia - Comportamento Anomalo"
+id: 57c1cb98-aa23-41af-a78c-0b40c7e58fac
+status: experimental
+description: |
+  Caso para monitorar Persistencia com base nas regras de contenção criadas no Defender <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/11/17
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1624
+  - attack.t1577
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let AppExclusionList = dynamic(["microsoft bing maps", "microsoft xbox", "172.67.74.152"]);
+  let ExeExclusionList = dynamic(["c:\\program files (x86)\\genesys\\genesyscloud\\genesyscloud.exe"]);
+  let DetectionHistory = DeviceEvents
+      | extend AdditionalFields = parse_json(AdditionalFields)
+      | where AdditionalFields.IsAudit == 'true' and AdditionalFields.ResponseCategory == 'CustomBlockList'
+      | extend Observable = extract(@'=(.+)"', 1, tostring(AdditionalFields.DisplayName))
+      | extend Item = Observable
+      | where tolower(Observable) !in (AppExclusionList)
+      | summarize
+          count(),
+          FirstSeen = min(TimeGenerated),
+          LastSeen = max(TimeGenerated),
+          URLs = make_set(RemoteUrl)
+          by DeviceName, Observable
+      | where count_ > 30
+  ;
+  DeviceEvents
+  | extend AdditionalFields = parse_json(AdditionalFields)
+  | where AdditionalFields.IsAudit == 'true' and AdditionalFields.ResponseCategory == 'CustomBlockList'
+  | where tolower(InitiatingProcessFolderPath) !in (ExeExclusionList)
+  | project
+      Observable = extract(@'=(.+)"', 1, tostring(AdditionalFields.DisplayName)),
+      InitiatingProcessAccountUpn,
+      DeviceName,
+      InitiatingProcessFolderPath,
+      InitiatingProcessParentFileName,
+      RemoteUrl
+  | extend Item = Observable
+  | join kind=inner (DetectionHistory) on DeviceName, Observable
+  | project
+      DeviceName,
+      Item,
+      InitiatingProcessAccountUpn,
+      RemoteUrl,
+      Observables = bag_pack('Observable', Observable, 'FirstSeen', FirstSeen, 'LastSeen', LastSeen, 'InitiatingProcess', InitiatingProcessFolderPath, 'InitiatingProcessParent', InitiatingProcessParentFileName, 'Count', count_, 'URLs', URLs)
+  | summarize DetectionList = make_set(Observables) by DeviceName, InitiatingProcessAccountUpn, Item,RemoteUrl
+  | where isnotempty(InitiatingProcessAccountUpn)

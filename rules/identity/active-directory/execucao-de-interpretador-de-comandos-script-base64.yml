@@ -1,0 +1,43 @@
+title: "[AD / Windows] Execucao de Interpretador de Comandos / Script - Base64"
+id: e19d8a6b-f54d-41aa-a426-c68e5f4c8d19
+status: experimental
+description: |
+  This Detecta Identifica instances de a base64 encoded PE file header seen in process command line parameter. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.defense_evasion
+  - attack.t1059
+  - attack.t1027
+  - attack.t1140
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+   | where EventID == 4688
+   | where isnotempty(CommandLine)
+   | where CommandLine contains "TVqQAAMAAAAEAAA"
+   | extend HostName = tostring(split(Computer, '.', 0)[0]), DnsDomain = tostring(strcat_array(array_slice(split(Computer, '.'), 1, -1), '.'))

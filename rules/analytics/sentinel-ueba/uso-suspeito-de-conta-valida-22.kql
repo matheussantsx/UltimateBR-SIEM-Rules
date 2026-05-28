@@ -1,0 +1,31 @@
+// ============================================================
+// [Sentinel UEBA] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Anomaly Rules generate events in Anomalies table. This scheduled rule tries to Detecta Anomalies that not usual, they could a type de Anomaly that has recently been activated, or an infrequent type. Detecta Anomaly should reviewed, if it e relevant enough, eventually a separate scheduled Analytics Rule could created specifically for that Anomaly Type, so an alert and/or incident e generated everytime that type de Anomaly happens. Revision update: <TICKET_ID> <TICKET_ID>
+//
+// Provider:           Microsoft - Sentinel UEBA
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, Persistence, LateralMovement, Exfiltration
+// MITRE Techniques:   T1078, T0859, T1041
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    4 dia(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-22.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// You can leave out Anomalies that are already monitored through other Analytics Rules
+let _MonitoredRules = dynamic([""]);
+let query_frequency = 1h;
+let query_lookback = 3d;
+Anomalies
+| where TimeGenerated > ago(query_frequency)
+| where not(RuleName has_any (_MonitoredRules))
+| join kind = leftanti (
+    Anomalies
+    | where TimeGenerated between (ago(query_frequency + query_lookback)..ago(query_frequency))
+    | distinct RuleName
+) on RuleName

@@ -1,0 +1,36 @@
+// ============================================================
+// [Microsoft 365] Modificacao de Conta para Persistencia - Phishing
+// ============================================================
+//
+// Descricao:
+// Often times after initial compromise attackers create inbox rules to delete e-mails that contain certain keywords. This e done so as to limit ability to warn compromised usuarios that they've been compromised. Below e a sample consulta that tries to Detecta this. Reference: https://www.reddit.com/r/sysadmin/comments/7kyp0a/recent_phishing_attempts_my_experience_and_what/
+//
+// Provider:           Microsoft - Microsoft 365 / Office Activity
+// Severidade:         Medium
+// MITRE Tactics:      Persistence, DefenseEvasion
+// MITRE Techniques:   T1098, T1078
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-phishing.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let Keywords = dynamic(["helpdesk", " alert", " suspicious", "fake", "malicious", "phishing", "spam", "do not click", "do not open", "hijacked", "Fatal"]);
+OfficeActivity
+| where OfficeWorkload =~ "Exchange" 
+| where Operation =~ "New-InboxRule" and (ResultStatus =~ "True" or ResultStatus =~ "Succeeded")
+| where Parameters has "Deleted Items" or Parameters has "Junk Email"  or Parameters has "DeleteMessage"
+| extend Events=todynamic(Parameters)
+| parse Events  with * "SubjectContainsWords" SubjectContainsWords '}'*
+| parse Events  with * "BodyContainsWords" BodyContainsWords '}'*
+| parse Events  with * "SubjectOrBodyContainsWords" SubjectOrBodyContainsWords '}'*
+| where SubjectContainsWords has_any (Keywords)
+ or BodyContainsWords has_any (Keywords)
+ or SubjectOrBodyContainsWords has_any (Keywords)
+| extend ClientIPAddress = case( ClientIP has ".", tostring(split(ClientIP,":")[0]), ClientIP has "[", tostring(trim_start(@'[[]',tostring(split(ClientIP,"]")[0]))), ClientIP )
+| extend Keyword = iff(isnotempty(SubjectContainsWords), SubjectContainsWords, (iff(isnotempty(BodyContainsWords),BodyContainsWords,SubjectOrBodyContainsWords )))
+| extend RuleDetail = case(OfficeObjectId contains '/' , tostring(split(OfficeObjectId, '/')[-1]) , tostring(split(OfficeObjectId, '\\')[-1]))
+| summarize count(), StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated) by  Operation, UserId, ClientIPAddress, ResultStatus, Keyword, OriginatingServer, OfficeObjectId, RuleDetail
+| extend AccountName = tostring(split(UserId, "@")[0]), AccountUPNSuffix = tostring(split(UserId, "@")[1])

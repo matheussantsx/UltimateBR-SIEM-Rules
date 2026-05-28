@@ -1,0 +1,81 @@
+title: "[AD / Windows] Modificacao de Conta para Persistencia - Alteracao de Grupo"
+id: 4f3de975-efb7-4c93-a9d2-f6f3d31106ed
+status: experimental
+description: |
+  Detecta changes made to conta attributes (employeeID,employeeNumber), as long as administrator or conta who made change e not whitelisted. Revision update: <TICKET_ID> | <TICKET_ID> | <TICKET_ID> | <TICKET_ID> Playbook update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/09
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.defense_evasion
+  - attack.t1098
+  - attack.t1078
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  // P010-B
+  //let TiempoIntentoDeSesion = ago(2h);
+  let AdminWhiteList = (_GetWatchlist('<WATCHLIST_ADMINCREATEUSER_CUSTOMIZAR>')
+      | project SearchKey);
+  SecurityEvent
+  //| where TimeGenerated >= TiempoIntentoDeSesion 
+  | where EventID in ("4738", "4737", "5136", "4750", "4751", "4720")
+  | where AccountType == "User"
+  | extend EvData = parse_xml(EventData)
+  | extend EventDetail = EvData.EventData.Data
+  | extend ChangedAttribute = tostring(EventDetail.[11].["#text"])    // What was changed
+  | extend OriAttributeValue = tostring(EventDetail.[13].["#text"])   // New value after change
+  | extend AffectedADObject = tostring(EventDetail.[8].["#text"])     // Target AD object (user/group)
+  | extend AdminAccount = tostring(SubjectUserName)                   // Who made the change
+  | extend ObjClass = tostring(EventDetail.[10].["#text"])
+  | extend EntityName = extract(@"CN=([^,]+)", 1, AffectedADObject)  // Extract the value after "CN="
+  | where ObjClass != "computer" // Object class
+  | where ChangedAttribute in ("employeeID", "employeeNumber")
+  | where AdminAccount !in~ (AdminWhiteList)
+  | project
+      TimeGenerated,
+      AdminAccount,             // Who did the change
+      ChangedAttribute,         // What was changed
+      OriAttributeValue,
+      EntityName,        // New value set for the attribute
+      AffectedADObject,         // Affected user or group
+      EventID = Activity,
+      ObjClass,
+      EventDetail
+  | extend Activity = case(
+                          EventID == "4720",
+                          strcat("Admin ", AdminAccount, " created user account ", AffectedADObject),  // User account created
+                          EventID == "4738",
+                          strcat("Admin ", AdminAccount, " modified user account ", AffectedADObject, " and changed ", ChangedAttribute, " to '", OriAttributeValue, "'"),  // User account modification
+                          EventID == "4737",
+                          strcat("Admin ", AdminAccount, " changed group membership of user ", AffectedADObject, " by modifying ", ChangedAttribute),  // Group membership change
+                          EventID == "4750",
+                          strcat("Admin ", AdminAccount, " modified security-enabled global group ", AffectedADObject),  // Security-enabled global group changed
+                          EventID == "4751",
+                          strcat("Admin ", AdminAccount, " modified security-enabled universal group ", AffectedADObject),  // Security-enabled universal group changed
+                          strcat("Admin ", AdminAccount, " changed ", ChangedAttribute, " to '", OriAttributeValue, "' for entity ", AffectedADObject)  // General case for other attributes
+                      )
+  | extend Description = "Detecta alterações feitas nos atributos da conta (employeeID, employeeNumber), onde o executor não esteja na lista de permissões."

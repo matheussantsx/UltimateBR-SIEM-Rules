@@ -1,0 +1,27 @@
+// ============================================================
+// [Defender Endpoint] Execucao de Codigo Ofuscado - Base64
+// ============================================================
+//
+// Descricao:
+// Encoding malicioso software e a technique used to obfuscate files from Detecta. first CommandLine component e looking for Python decoding base64. second CommandLine component e looking for Bash/sh command line base64 decoding. third one e looking for Ruby decoding base64. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint (Sysmon-equivalent)
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion, Execution
+// MITRE Techniques:   T1027, T1140, T1059
+// Recorrencia (run):  5 minuto(s)
+// Janela de dados:    5 minuto(s)
+// Sigma equivalente:  execucao-de-codigo-ofuscado-base64.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where TimeGenerated >= ago(5m)
+| where EventID==4688
+| where isnotempty(CommandLine)
+| project TimeGenerated, Computer, Account = SubjectUserName, AccountDomain = SubjectDomainName, FileName = Process, CommandLine, ParentProcessName
+| where CommandLine contains ".decode('base64')"
+        or CommandLine contains "base64 --decode"
+        or CommandLine contains ".decode64("

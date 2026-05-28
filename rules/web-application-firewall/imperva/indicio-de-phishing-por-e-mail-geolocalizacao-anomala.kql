@@ -1,0 +1,27 @@
+// ============================================================
+// [Imperva WAF] Indicio de Phishing por E-mail - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Abnormal port usage - Detecta bem-sucedido connections over non-standard ports that not whitelisted in WAF Imperva. mais de 10 requests in 5 minutes period. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Imperva - Imperva WAF
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, Persistence
+// MITRE Techniques:   T1566, T1205
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  indicio-de-phishing-por-e-mail-geolocalizacao-anomala.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let WhiteIP = dynamic([@"191.188.67.207","187.183.37.70"]);
+ImpervaWAFCloud
+| where NetworkApplicationProtocol in~ ('HTTP', 'HTTPS') and DvcAction has "REQ_PASSED"
+| where DstPortNumber !in ('80','443',"8080","8033") and SrcIpAddr !in (WhiteIP)
+| where DstIpAddr != "0.0.0.0"
+| extend IPCustomEntity = SrcIpAddr
+| summarize count() by bin(TimeGenerated,5m),IPCustomEntity,EventProduct,SrcPortNumber,DstPortNumber,DstIpAddr,UrlOriginal,DvcAction,NetworkApplicationProtocol,Country,City,ClientApp
+| where count_ > 10

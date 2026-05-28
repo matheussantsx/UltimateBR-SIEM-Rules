@@ -1,0 +1,53 @@
+// ============================================================
+// [Azure] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Este caso de uso monitora todas as alterações realizadas nas políticas de Acesso Condicional dentro do Entra ID. Ele identifica modificações como criação, edição ou exclusão de regras e gera um alerta caso a ação tenha sido executada por um usuário não autorizado. Isso garante maior visibilidade sobre mudanças críticas nas políticas de acesso, ajudando a prevenir configurações indevidas ou mal-intencionadas. <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         Informational
+// MITRE Tactics:      DefenseEvasion
+// MITRE Techniques:   T1078
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-30.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let DeviceInfo = 
+    IdentityLogonEvents
+    | where TimeGenerated >= ago(7d)
+    | where DeviceName != ""
+    | summarize userVistoEm = make_set(DeviceName, 5) by AccountUpn;
+AuditLogs
+| where Category == "Policy"
+| where OperationName in ("Add conditional access policy", "Update conditional access policy", "Delete conditional access policy")
+| where LoggedByService == "Conditional Access"
+| extend PoliticaAlterada = tostring(TargetResources[0].displayName),
+         AlteradoPor = tostring(InitiatedBy.user.userPrincipalName),
+         IPAddress = tostring(InitiatedBy.user.ipAddress)
+| where AlteradoPor !in ("<USUARIO@DOMINIO>",
+                         "<USUARIO@DOMINIO>", 
+                         "<USUARIO@DOMINIO>")
+| mv-expand TargetResources  
+| extend modifiedProperties = TargetResources.modifiedProperties
+| mv-expand modifiedProperties  
+| extend PropertyName = tostring(modifiedProperties.displayName),
+         OldValue = tostring(modifiedProperties.oldValue),
+         NewValue = tostring(modifiedProperties.newValue)
+| lookup kind=leftouter DeviceInfo on $left.AlteradoPor == $right.AccountUpn
+| extend Description = "Monitora alterações realizadas nas políticas de Acesso Condicional dentro do Entra ID. "
+| project
+    TimeGenerated,
+    PoliticaAlterada,
+    AlteradoPor,
+    IPAddress,
+    AADOperationType,
+    PropertyName,
+    OldValue,
+    NewValue,
+    userVistoEm,
+    Description

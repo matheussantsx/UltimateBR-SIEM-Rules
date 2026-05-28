@@ -1,0 +1,63 @@
+title: "[Defender XDR] Download de Ferramenta / Payload Remoto - Curl/Wget"
+id: b52b440a-60db-4c75-807e-9ec24cbe8d6f
+status: experimental
+description: |
+  Monitora use de wget in Devices using Microsoft Defender for XDR logs. Revision update: <TICKET_ID> More info: https://attack.mitre.org/techniques/T1105/
+author: UltimateBR-SIEM-Rules
+date: 2025/10/23
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.t1105
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  union
+      DeviceNetworkEvents,
+      DeviceEvents,
+      DeviceImageLoadEvents,
+      DeviceFileEvents,
+      DeviceProcessEvents
+  | where InitiatingProcessCommandLine has "wget"
+  | where not(InitiatingProcessCommandLine has_any ("ubuntu", "man", "install wget", "wget-", "wget_", "azure.com", "--spider", "azcmagent", "infra.<DOMINIO_INTERNO>", "10.206.240.60", "guardicore", "dpkg -l wget"))
+      and MachineGroup has "Linux"
+      and DeviceName !has "guardicore-aggr"
+  | extend ProcessWorkingDirectory = AdditionalFields.ProcessCurrentWorkingDirectory
+  //| where InitiatingProcessAccountName !contains "usr_discovery" and isnotempty( InitiatingProcessAccountName)
+  | where not (ProcessWorkingDirectory has_any ("Tanium", "guardicore"))
+  | where ActionType !in ("ProcessCreated")
+  | extend SourceURL = extract(@'(\s(http|https)\:.+?(\s|$))', 1, InitiatingProcessCommandLine)
+  | where InitiatingProcessCommandLine !contains "/latest/dynamic/instance-identity/document"//PRB0083798
+  | project 
+      TimeGenerated, 
+      ActionType, 
+      DeviceName, 
+      InitiatingProcessAccountName, 
+      SourceURL,
+      ProcessWorkingDirectory, 
+      InitiatingProcessCommandLine, 
+      InitiatingProcessAccountUpn, 
+      InitiatingProcessFolderPath, 
+      RemoteIP,  
+      LocalIP

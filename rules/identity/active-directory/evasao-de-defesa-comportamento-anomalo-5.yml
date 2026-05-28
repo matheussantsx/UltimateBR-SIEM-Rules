@@ -1,0 +1,51 @@
+title: "[AD / Windows] Evasao de Defesa - Comportamento Anomalo"
+id: 09e9138a-1bf4-4af5-9b04-21a5a8df035f
+status: experimental
+description: |
+  Detecta attack technique pass hash que e used to move laterally inside network. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/14
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.lateral_movement
+  - attack.t1550
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID in ("4624", "4625") // Logon e falha de logon
+  | where LogonProcessName has_any ("NtLmSsp", "seclogo") // Processos NTLM relacionados ao Pass-the-Hash
+  | where KeyLength == 0 // Indica autenticação com hash, não com senha
+  | where FailureReason == "%%2313" // Falha específica: Usuário desconhecido ou não confiável
+  | where SubjectUserSid has_any ("S-1-0-0") // SID vazio, possivelmente ataque
+  | where LogonType in ("3","9") // Logon de rede (3) ou Proxy (9)
+  | where SubjectUserName == "-" // Nome de usuário não identificado
+  | where isempty(TargetDomainName) // Domínio não especificado, indicativo de movimentação lateral
+  | where isnotempty(IpAddress) // Garantir que haja um IP associado à tentativa
+  | where IpAddress != "127.0.0.1" // Excluir loopback local para evitar falsos positivos de logon local
+  | where IpAddress != "::1" // Excluir o loopback IPv6
+  | summarize count() by bin(TimeGenerated, 1m), TargetAccount, AccountType, Computer, IpAddress, EventID, AuthenticationPackageName, WorkstationName, LogonProcessName, FailureReason, SubStatus, LogonTypeName
+  | where count_ >= 4 // Apenas alertar se houver múltiplas tentativas no intervalo de 1 minuto
+  | order by TimeGenerated desc // Ordenar por mais recente para facilitar a investigação

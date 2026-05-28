@@ -1,0 +1,54 @@
+title: "[Defender XDR] Atividade Suspeita - PowerShell"
+id: 4297babb-0d3a-4ffb-8005-fcde7b9e41c9
+status: experimental
+description: |
+  Monitora for processes that accessed mais de 10 IPs addresses over port 445 (SMB) - possibly scanning for network shares in a 5 minutes period. Revision update: <TICKET_ID> <TICKET_ID> More info: https://docs.microsoft.com/en-us/windows/security/threat-protection/windows-defender-atp/advanced-hunting-best-practices-windows-defender-advanced-threat-protection
+author: UltimateBR-SIEM-Rules
+date: 2026/04/02
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1135
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  DeviceNetworkEvents
+  | where RemotePort == 445 and InitiatingProcessId !in (0, 4) // Exclude Kernel processes, as they are too noisy in this query
+  | where ActionType == "ConnectionSuccess"
+  | where InitiatingProcessParentId != 0 // <TICKET_ID>
+  | where InitiatingProcessFileName <> "collectoragent.exe" //<TICKET_ID>
+  | where not(InitiatingProcessCommandLine has_any ("Windows Defender Advanced Threat Protection", "Tanium", "Microsoft.Tri.Sensor.exe")) // Execution of Powershell Scripts to check Windows Defender ATP and Tanium Clients and ATP Sensor
+  | summarize RemoteIPCount=dcount(RemoteIP), RemoteIPs = make_list(RemoteIP, 500) // Limita a lista de IPs a 300 para otimizar recursos.
+      by
+      bin(TimeGenerated, 5m),
+      DeviceName,
+      InitiatingProcessAccountDomain,
+      InitiatingProcessAccountName,
+      InitiatingProcessFileName,
+      InitiatingProcessId,
+      InitiatingProcessCreationTime,
+      ActionType,
+      InitiatingProcessCommandLine,
+      InitiatingProcessAccountUpn
+  | where RemoteIPCount > 10

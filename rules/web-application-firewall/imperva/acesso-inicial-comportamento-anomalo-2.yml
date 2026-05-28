@@ -1,0 +1,43 @@
+title: "[Imperva WAF] Acesso Inicial - Comportamento Anomalo"
+id: 272a2acb-145b-417d-a9c6-cbd1b04d1b0a
+status: experimental
+description: |
+  following use case has objective de Monitora suspeito SQL Injection requests not blocked by Imperva WAF. consulta analyzes requests that uses user-agent field on header to pass SQL arguments. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/10/02
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.execution
+  - attack.defense_evasion
+  - attack.t0819
+  - attack.t1203
+  - attack.t1211
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  let iSQL = _GetWatchlist('<WATCHLIST_ISQL_ARGS_CUSTOMIZAR>') | project isql_args;
+  ImpervaWAFCloud
+  | where DvcAction !in ("REQ_BLOCKED_SECURITY", "REQ_BLOCKED_ACL", "REQ_BLOCKED_COOKIELESS_SESSION", "REQ_CHALLENGE_CAPTCHA", "REQ_BAD_CLIENT_CLOSED_CONNECTION", "REQ_BLOCKED_SESSION") and HttpStatusCode !in ("403", "404")
+  | where HttpUserAgentOriginal has_any (iSQL)

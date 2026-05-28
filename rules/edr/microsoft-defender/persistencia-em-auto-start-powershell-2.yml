@@ -1,0 +1,46 @@
+title: "[Defender Endpoint] Persistencia em Auto-Start - PowerShell"
+id: 2710f0e6-de73-4285-b845-7c21c5397016
+status: experimental
+description: |
+  This consulta Detecta potentially suspeito executions de system time-related commands (tzutil.exe for time zone configuration, w32tm.exe for time synchronization). Arguments como /g, /s, /consulta, or /resync indicate adversarial tentativas to gather system time information or modify time-related configurations. consulta also highlights executions initiated by known suspeito parent processes (cmd.exe, powershell.exe, wscript.exe), que may suggest automation or malicioso activity.
+author: UltimateBR-SIEM-Rules
+date: 2025/01/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1547
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688  // Evento de criação de processo
+  | where NewProcessName has_any ("tzutil.exe", "w32tm.exe")  // Comandos relacionados ao fuso horário e sincronização de horário
+  | extend IsSuspicious =
+      iff(CommandLine has_any ("/g", "/s", "/query", "/resync"), "True", "False")  // Verifica argumentos que indicam consulta de informações
+  | where IsSuspicious == "True"
+  | extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+  | extend IsMaliciousParent = iff(ParentProcessName in ("cmd.exe", "powershell.exe", "wscript.exe"), "True", "False")
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName, IsMaliciousParent
+  | order by LastSeen desc
+  | limit 50

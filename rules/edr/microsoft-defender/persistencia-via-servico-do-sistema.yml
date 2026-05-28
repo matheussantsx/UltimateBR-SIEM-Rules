@@ -1,0 +1,46 @@
+title: "[Defender Endpoint] Persistencia via Servico do Sistema"
+id: 3b8eb09c-61f9-4b08-8399-989a8d97ad7d
+status: experimental
+description: |
+  Identifica when an user tries to download content from "https://raw.githubusercontent.com". Disabled reason: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/03
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1543
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let partialRemoteUrlToDetect = "https://raw.githubusercontent.com";
+  let Listauser = dynamic([]); // Lista de usuários permitidos (Se o cliente informar que o usuário pode usar aplicação incluir o mesmo na lista ex: dynamic([]).
+  let Listaplic = dynamic(["chrome.exe","firefox.exe","Code.exe","OUTLOOK.EXE","opera.exe","brave.exe","Obsidian.exe","VSCodium.exe","msedge.exe","idea64.exe","msedgewebview2.exe"]); // Lista de aplicativos permitidos (Se o cliente informar que o usuário pode usar aplicação incluir o mesmo na lista ex: dynamic(["aplicação1","aplicação2","aplicação3"]).
+  DeviceNetworkEvents  
+  | where TimeGenerated >= ago(7d)
+  | where RemoteUrl has partialRemoteUrlToDetect
+  | where isnotempty(InitiatingProcessAccountName)
+  | where not(InitiatingProcessAccountName has_any (Listauser))
+  | where not(InitiatingProcessFileName has_any (Listaplic))
+  | project TimeGenerated, DeviceName, DeviceId, ReportId, RemoteUrl,InitiatingProcessAccountUpn,InitiatingProcessCommandLine,InitiatingProcessFileName,InitiatingProcessAccountName,InitiatingProcessFolderPath
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), count() by DeviceName, RemoteUrl, InitiatingProcessAccountUpn, InitiatingProcessCommandLine, InitiatingProcessFileName,InitiatingProcessAccountName, InitiatingProcessFolderPath

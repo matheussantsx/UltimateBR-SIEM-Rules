@@ -1,0 +1,76 @@
+title: "[Correlacao] Exploracao de Aplicacao Exposta - Geolocalizacao Anomala"
+id: 60ae9d99-4d89-4eff-8cea-001adfc2b46c
+status: experimental
+description: |
+  alert rule was disabled due to too many consecutive failures. Reason: A semantic error occurred while running consulta. Try resetting alert rule by editing and saving it (without changing any settings). This rule Detecta inbound network conexoes de IPs addresses with a known negative reputation based on external threat intelligence feeds (BitWire IPs blocklist). It focuses on connections onde firewall action was "Inbound" and excludes IPs with non-inbound actions. rule Identifica cases onde a significant numero de tal connections (mais de 5) occurred within past 7 dias and correlates these events with Azure AD sign-ins that were blocked due to malicioso activity. correlation provides insights into potential attack scenarios, highlighting compromised systems and user contas. Creation date: <TICKET_ID> rule includes key details como involved IPs addresses, network action types, related user contas, falho authentication tentativas, initiating process details, and geographic locations de sign-ins. Timestamp fields (FirstEventTime, LastEventTime, and SigninEventTime) allow for precise incident timelines. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/07/07
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.command_and_control
+  - attack.t1190
+  - attack.t1219
+logsource:
+  product: azure
+  service: sentinel-custom
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Correlacao Customizada
+# --------------------------------------------------------------
+kql: |
+  let BitWireList = externaldata(IP: string) [ 
+      h'https://raw.githubusercontent.com/bitwire-it/ipblocklist/main/ip-list.txt'
+  ] with (format = 'txt');
+  let TimeWindow = ago(1h);
+  let FilteredDeviceNetworkEvents = DeviceNetworkEvents
+  | where TimeGenerated > TimeWindow
+  | where ActionType contains "Inbound"
+  | where RemoteIP in (BitWireList)
+  | summarize AllowedCount = count(), FirstEventTime = min(TimeGenerated), LastEventTime = max(TimeGenerated) by RemoteIP, ActionType, InitiatingProcessCommandLine, InitiatingProcessFolderPath
+  | where AllowedCount > 5
+  | join kind=leftanti (
+      DeviceNetworkEvents
+      | where TimeGenerated > TimeWindow
+      | where ActionType !contains "Inbound"
+      | summarize OtherActionsCount = count() by RemoteIP
+  ) on RemoteIP
+  | project RemoteIP, AllowedCount, FirstEventTime, LastEventTime, ActionType, InitiatingProcessCommandLine, InitiatingProcessFolderPath;
+  FilteredDeviceNetworkEvents
+  | join kind=inner (
+      SigninLogs
+      | where TimeGenerated > TimeWindow
+      | where ResultType == 0
+      | extend Country = LocationDetails.countryOrRegion
+      | extend City = LocationDetails.city
+      | project IPAddress, UserPrincipalName, ResultDescription, AuthenticationRequirement, Country, City, Identity, AppDisplayName, TimeGenerated
+  ) on $left.RemoteIP == $right.IPAddress
+  | project RemoteIP, 
+            ActionType, 
+            UserPrincipalName, 
+            failureReason = ResultDescription, 
+            AuthenticationRequirement, 
+            Country, 
+            City, 
+            Identity, 
+            InitiatingProcessCommandLine, 
+            InitiatingProcessFolderPath, 
+            FirstEventTime, 
+            LastEventTime, 
+            SigninEventTime = TimeGenerated

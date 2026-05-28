@@ -1,0 +1,85 @@
+title: "[Azure] Uso Suspeito de Conta Valida - Kerberoasting"
+id: 2e0931b3-203b-468e-b176-ed89cae494b5
+status: experimental
+description: |
+  This alert Detecta creation de an SPN, permissions granted, credentials created, activity and deletion de SPN in a time frame (default 10 minutes). Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/02/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.privilege_escalation
+  - attack.initial_access
+  - attack.t1078
+  - attack.t1528
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s) 10 minuto(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let queryfrequency = 1h;
+  let wait_for_deletion = 10m;
+  let account_created =
+    AuditLogs 
+    | where ActivityDisplayName == "Add service principal"
+    | where Result == "success"
+    | extend AppID = tostring(AdditionalDetails[1].value)
+    | extend creationTime = ActivityDateTime
+    | extend CreatorUserPrincipalName = tostring(parse_json(tostring(InitiatedBy.user)).userPrincipalName)
+    | extend CreatorIPAddress = tostring(parse_json(tostring(InitiatedBy.user)).ipAddress);
+  let account_activity =
+    AADServicePrincipalSignInLogs
+    | extend Activities = pack("ActivityTime", TimeGenerated ,"IpAddress", IPAddress, "ResourceDisplayName", ResourceDisplayName)
+    | extend AppID = AppId
+    | summarize make_list(Activities) by AppID;
+  let account_deleted =
+    AuditLogs 
+    | where OperationName == "Remove service principal"
+    | where Result == "success"
+    | extend AppID = tostring(AdditionalDetails[1].value)
+    | extend deletionTime = ActivityDateTime
+    | extend DeleterUserPrincipalName = tostring(parse_json(tostring(InitiatedBy.user)).userPrincipalName)
+    | extend DeleterIPAddress = tostring(parse_json(tostring(InitiatedBy.user)).ipAddress);
+  let account_credentials =
+    AuditLogs
+    | where OperationName has_all ("Update application", "Certificates and secrets management")
+    | where Result == "success"
+    | extend AppID = tostring(AdditionalDetails[1].value)
+    | extend credentialCreationTime = ActivityDateTime;
+  let roles_assigned =
+    AuditLogs
+    | where ActivityDisplayName == "Add app role assignment to service principal"
+    | extend AppID = tostring(TargetResources[1].displayName)
+    | extend AssignedRole =  iff(tostring(parse_json(tostring(TargetResources[0].modifiedProperties))[1].displayName)=="AppRole.Value", tostring(parse_json(tostring(parse_json(tostring(TargetResources[0].modifiedProperties))[1].newValue))),"")
+    | extend AssignedRoles = pack("Role", AssignedRole)
+    | summarize make_list(AssignedRoles) by AppID;
+  account_created
+  | where TimeGenerated between (ago(wait_for_deletion+queryfrequency)..ago(wait_for_deletion))
+  | join kind= inner (account_activity) on AppID
+  | join kind= inner (account_deleted) on AppID
+  | join kind= inner (account_credentials) on AppID
+  | join kind= inner (roles_assigned) on AppID
+  | where deletionTime - creationTime between (time(0s)..wait_for_deletion)
+  | extend AliveTime = deletionTime - creationTime
+  | project AADTenantId, AppID, creationTime, deletionTime, CreatorUserPrincipalName, DeleterUserPrincipalName, CreatorIPAddress, DeleterIPAddress, list_Activities, list_AssignedRoles, AliveTime
+  | extend CreatorName = tostring(split(CreatorUserPrincipalName, "@")[0]), CreatorUPNSuffix = tostring(split(CreatorUserPrincipalName, "@")[1])
+  | extend DeleterName = tostring(split(DeleterUserPrincipalName, "@")[0]), DeleterSuffix = tostring(split(DeleterUserPrincipalName, "@")[1])

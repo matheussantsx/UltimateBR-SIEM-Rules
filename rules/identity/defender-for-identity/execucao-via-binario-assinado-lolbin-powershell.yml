@@ -1,0 +1,49 @@
+title: "[Defender for Identity] Execucao via Binario Assinado (LOLBin) - PowerShell"
+id: e7524ac8-88a8-4a07-84df-12e14aa928f8
+status: experimental
+description: |
+  This consulta Detecta suspeito executions de mshta.exe process, que e frequently exploited by attackers to run malicioso scripts on Windows systems. It Identifica executions onde command line contains common attack patterns, como remote calls (http,.hta), embedded scripts (vbscript:, javascript:), and suspeito encodings (-e, -enc). Additionally, it analyzes parent process, highlighting cases onde mshta.exe was launched by explorer.exe, cmd.exe, powershell.exe, or wscript.exe, que may indicate malicioso activity. consulta also focuses on rapid executions (duration de less than 60 seconds), a characteristic de automated attacks.
+author: UltimateBR-SIEM-Rules
+date: 2025/07/31
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1218
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688  // Evento de criação de processo
+  | where NewProcessName has "mshta.exe"  // Filtra processos relacionados ao mshta.exe
+  | extend IsSuspicious =
+      iff(CommandLine has_any ("http", ".hta", "vbscript:", "javascript:", "-e", "-enc", "document.write"), "True", "False")  // Identifica argumentos suspeitos
+  | where IsSuspicious == "True"  // Retorna apenas execuções suspeitas
+  | extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+  | extend IsMaliciousParent = iff(ParentProcessName in ("explorer.exe", "cmd.exe", "powershell.exe", "wscript.exe"), "True", "False")
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName, IsMaliciousParent
+  | extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+  | where Duration < 60  // Detecta execuções rápidas, indicando possíveis execuções automatizadas
+  | where IsMaliciousParent == "True"  // Destaca processos originados de pais suspeitos
+  | order by LastSeen desc
+  | limit 50

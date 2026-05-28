@@ -1,0 +1,55 @@
+title: "[Defender for Identity] Atividade Suspeita - LDAP"
+id: b66226d1-0d8b-4172-b636-f92c0e0471c6
+status: experimental
+description: |
+  Security principal reconnaissance (LDAP) - Identifica when suspeito LDAP consulta sent to domain controllers.
+author: UltimateBR-SIEM-Rules
+date: 2025/12/16
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1087
+  - attack.t1069
+  - attack.t1482
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 hora(s)
+# Janela de dados (queryPeriod / lookup): 5 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  let WhiteListIP = datatable ( host:string ) 
+  ['127.0.0.0']; // tabla para ingresar excepciones
+  SecurityAlert
+  | where AlertName contains "Security principal reconnaissance (LDAP)"
+  | extend Host= extract_all(@'"HostName":"(.*?)\x22', Entities)
+  | mv-expand Host | extend Host = tostring(Host)
+  | extend AnomalousIP = extract_all(@'Actors on (.*?)\s',Description)
+  | mv-expand AnomalousIP | extend AnomalousIP = tostring(AnomalousIP)
+  | where Host != AnomalousIP
+  | extend Host = tolower(Host)
+  | where AnomalousIP !in~ (WhiteListIP)
+  | join (IdentityQueryEvents 
+  | extend Hostname =  extract(@'(.*?)\x2E',1,DestinationDeviceName))
+  on $left.AnomalousIP == $right.IPAddress
+  | where Host == Hostname
+  | project TimeGenerated,ProviderName,DisplayName,AlertSeverity,Description,Host,DestinationIPAddress,AnomalousIP,Application,QueryType,QueryTarget,Query,Protocol
+  | summarize ListQueryTarget = make_set(QueryTarget), listQuery= make_set(Query), count() by TimeGenerated,ProviderName,DisplayName,AlertSeverity,Description,Host,DestinationIPAddress,AnomalousIP,Application,QueryType,Protocol
+  | project TimeGenerated,ProviderName,DisplayName,AlertSeverity,Description,Host,AnomalousIP,Application,QueryType,Protocol,listQuery,ListQueryTarget,CountList =array_length(listQuery)

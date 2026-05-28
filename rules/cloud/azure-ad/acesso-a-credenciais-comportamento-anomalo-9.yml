@@ -1,0 +1,77 @@
+title: "[Entra ID] Acesso a Credenciais - Comportamento Anomalo"
+id: 9ebb1d6f-ae25-4f57-819c-dbb00792ffbb
+status: experimental
+description: |
+  This Alerta quando a user consents to provide a previously-unknown Azure application with same OAuth permissions used by MDSec O365 Attack Toolkit (https://github.com/mdsecactivebreach/o365-attack-toolkit). default permissions/scope for MDSec O365 Attack toolkit contacts.read, user.read, mail.read, notes.read.all, mailboxsettings.readwrite, and files.readwrite.all. Consent to applications with these permissions should rare, especially as knownApplications list e expanded, especially as knownApplications list e expanded. Public contributions to expand this filter welcome! For further information on AuditLogs please see https://docs.microsoft.com/azure/active-directory/reports-Monitora/reference-audit-activities.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.defense_evasion
+  - attack.t1528
+  - attack.t1550
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  let detectionTime = 1d;
+  let joinLookback = 14d;
+  AuditLogs
+  | where TimeGenerated > ago(detectionTime)
+  | where LoggedByService =~ "Core Directory"
+  | where Category =~ "ApplicationManagement"
+  | where OperationName =~ "Consent to application"
+  | where TargetResources has "mailboxsettings"
+  | extend AppDisplayName = TargetResources.[0].displayName
+  | extend AppClientId = tolower(TargetResources.[0].id)
+  | where AppClientId !in ((externaldata(knownAppClientId:string, knownAppDisplayName:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/master/Sample%20Data/Feeds/Microsoft.OAuth.KnownApplications.csv"] with (format="csv")))
+  | extend ConsentFull = TargetResources[0].modifiedProperties[4].newValue
+  | parse ConsentFull with * "ConsentType: " GrantConsentType ", Scope: " GrantScope1 "]" *
+  | where ConsentFull contains "contacts.read" and ConsentFull contains "user.read" and ConsentFull contains "mail.read" and ConsentFull contains "notes.read.all" and ConsentFull contains "mailboxsettings.readwrite" and ConsentFull contains "Files.ReadWrite.All"
+  | where GrantConsentType != "AllPrincipals" // NOTE: we are ignoring if OAuth application was granted to all users via an admin - but admin due diligence should be audited occasionally
+  | extend GrantIpAddress = iff(isnotempty(InitiatedBy.user.ipAddress), tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  | extend GrantInitiatedBy = iff(isnotempty(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend GrantUserAgent = iff(AdditionalDetails[0].key =~ "User-Agent", tostring(AdditionalDetails[0].value), "")
+  | project TimeGenerated, GrantConsentType, GrantScope1, GrantInitiatedBy, AppDisplayName, GrantIpAddress, GrantUserAgent, AppClientId, OperationName, ConsentFull, CorrelationId
+  | join kind = leftouter (AuditLogs
+  | where TimeGenerated > ago(joinLookback)
+  | where LoggedByService =~ "Core Directory"
+  | where Category =~ "ApplicationManagement"
+  | where OperationName =~ "Add service principal"
+  | extend AppClientId = tolower(TargetResources[0].id)
+  | extend AppReplyURLs = iff(TargetResources[0].modifiedProperties[1].newValue has "AddressType", TargetResources[0].modifiedProperties[1].newValue, "")
+  | distinct AppClientId, tostring(AppReplyURLs)
+  )
+  on AppClientId
+  | join kind = innerunique (AuditLogs
+  | where TimeGenerated > ago(joinLookback)
+  | where LoggedByService =~ "Core Directory"
+  | where Category =~ "ApplicationManagement"
+  | where OperationName =~ "Add OAuth2PermissionGrant" or OperationName =~ "Add delegated permission grant"
+  | extend GrantAuthentication = tostring(TargetResources[0].displayName)
+  | extend GrantOperation = OperationName
+  | project GrantAuthentication, GrantOperation, CorrelationId
+  ) on CorrelationId
+  | project TimeGenerated, GrantConsentType, GrantScope1, GrantInitiatedBy, AppDisplayName, AppReplyURLs, GrantIpAddress, GrantUserAgent, AppClientId, GrantAuthentication, OperationName, GrantOperation, CorrelationId, ConsentFull
+  | extend timestamp = TimeGenerated, AccountCustomEntity = GrantInitiatedBy, IPCustomEntity = GrantIpAddress

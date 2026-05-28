@@ -1,0 +1,50 @@
+title: "[Entra ID] Uso Suspeito de Conta Valida - PowerShell"
+id: ad0d1840-33fd-49bc-9ef5-fbad95d39b6f
+status: experimental
+description: |
+  This Alerta quando a user or application signs in using Azure Active Directory PowerShell to access non-Active Directory resources, como Azure Key Vault, que may undesired or unauthorized behavior. For capabilities and expected behavior de Azure Active Directory PowerShell module, see: https://docs.microsoft.com/powershell/module/azuread/?view=azureadps-2.0. For further information on Azure Active Directory Signin activity reports, see: https://docs.microsoft.com/azure/active-directory/reports-Monitora/concept-sign-ins.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  let aadFunc = (tableName:string){
+  table(tableName)
+  | where AppId =~ "1b730954-1685-4b74-9bfd-dac224a7b894" // AppDisplayName IS Azure Active Directory PowerShell
+  | where TokenIssuerType =~ "AzureAD"
+  | where ResourceIdentity !in ("00000002-0000-0000-c000-000000000000", "00000003-0000-0000-c000-000000000000") // ResourceDisplayName IS NOT Windows Azure Active Directory OR Microsoft Graph
+  | extend Status = todynamic(Status)
+  | where Status.errorCode == 0 // Success
+  | project-reorder IPAddress, UserAgent, ResourceDisplayName, UserDisplayName, UserId, UserPrincipalName, Type
+  | order by TimeGenerated desc
+  // New entity mapping
+  | extend timestamp = TimeGenerated, AccountCustomEntity = UserPrincipalName, IPCustomEntity = IPAddress
+  };
+  let aadSignin = aadFunc("SigninLogs");
+  let aadNonInt = aadFunc("AADNonInteractiveUserSignInLogs");
+  union isfuzzy=true aadSignin, aadNonInt

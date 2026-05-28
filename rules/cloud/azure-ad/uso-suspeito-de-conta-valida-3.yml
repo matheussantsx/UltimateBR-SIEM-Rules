@@ -1,0 +1,48 @@
+title: "[Entra ID] Uso Suspeito de Conta Valida"
+id: bb0b4f00-d50f-44ca-b963-4191e56fc085
+status: experimental
+description: |
+  Identifica falho tentativas to sign in to disabled contas across multiple Azure Applications. Default threshold for Azure Applications attempted to sign in to e 3. Referencias: https://docs.microsoft.com/azure/active-directory/reports-Monitora/reference-sign-ins-error-codes 50057 - User conta e disabled. conta has been disabled by an administrator.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  let threshold = 3;
+  let aadFunc = (tableName:string){
+  table(tableName)
+  | where ResultType == "50057"
+  | where ResultDescription =~ "User account is disabled. The account has been disabled by an administrator."
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), applicationCount = dcount(AppDisplayName), 
+  applicationSet = make_set(AppDisplayName), count() by UserPrincipalName, IPAddress, Type
+  | where applicationCount >= threshold
+  | extend timestamp = StartTime, AccountCustomEntity = UserPrincipalName, IPCustomEntity = IPAddress
+  };
+  let aadSignin = aadFunc("SigninLogs");
+  let aadNonInt = aadFunc("AADNonInteractiveUserSignInLogs");
+  union isfuzzy=true aadSignin, aadNonInt

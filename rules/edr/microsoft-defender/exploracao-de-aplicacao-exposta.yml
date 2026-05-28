@@ -1,0 +1,77 @@
+title: "[Defender Endpoint] Exploracao de Aplicacao Exposta"
+id: 00a8d7de-541b-401d-90aa-eaf97a99718f
+status: experimental
+description: |
+  Detecta quando houver two or more alerts with SQL Injection from Microsoft Defender for Endpoint with severity Medium in a 24 hours timeframe and then one or more alerts with SQL Injection from Microsoft Defender for Endpoint with High Severity. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/05
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let TimeWindow = 1d;
+  // 1. Coleta e prepara todos os alertas de SQL Injection
+  let SQLAlerts = SecurityAlert
+  | where TimeGenerated >= ago(TimeWindow)
+  | where DisplayName has "SQL Injection"
+  | project TimeGenerated, AlertName, AlertSeverity, CompromisedEntity, Description;
+  // 2. Cria o conjunto de eventos iniciais (Medium)
+  let MediumAlerts = SQLAlerts
+  | where AlertSeverity == "Medium"
+  | summarize MediumFirst = min(TimeGenerated), MediumLast = max(TimeGenerated), MediumCount = count() by AlertName, CompromisedEntity
+  | where MediumCount >= 2;
+  // 3. Cria o conjunto de eventos de escalonamento (High)
+  let HighAlerts = SQLAlerts
+  | where AlertSeverity == "High"
+  | project HighTime = TimeGenerated, AlertName, CompromisedEntity, Description_High = Description; // Renomeia Description para evitar conflito
+  // 4. Correlaciona: Junta os dois conjuntos pelo alvo e nome do alerta
+  MediumAlerts
+  | join kind=inner HighAlerts on AlertName, CompromisedEntity
+  // 5. Aplica a lógica temporal: O alerta High deve ocorrer APÓS o último alerta Medium.
+  | where HighTime > MediumLast
+  // Filtra eventos High que ocorreram em uma janela razoável (ex: 1 hora) após o último Medium
+  //| where datetime_diff('minute', HighTime, MediumLast) between (0, 60)
+  // 6. Agrega os resultados finais, garantindo sintaxe perfeita no summarize
+  | summarize 
+      FirstEventHigh = min(HighTime),
+      HighCount = count(),
+      // Usa any() para manter as colunas do lado esquerdo (MediumAlerts)
+      FirstEventMedium = any(MediumFirst),
+      LastEventMedium = any(MediumLast),
+      MediumCount = any(MediumCount),
+      Description = any(Description_High) // Pega a descrição do alerta High
+      by AlertName, CompromisedEntity
+  | project 
+      AlertName,
+      CompromisedEntity,
+      FirstEventMedium,
+      LastEventMedium,
+      MediumCount,
+      FirstEventHigh,
+      HighCount,
+      Description
+  | order by FirstEventHigh desc

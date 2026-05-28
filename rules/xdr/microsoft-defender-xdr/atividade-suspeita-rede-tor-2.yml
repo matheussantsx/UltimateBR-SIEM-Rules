@@ -1,0 +1,65 @@
+title: "[Defender XDR] Atividade Suspeita - Rede TOR"
+id: a08ee16f-c973-47ce-9aa2-454d3422c846
+status: experimental
+description: |
+  Detecta conexoes de IPs encontrados em rede TOR nos with Microsoft Defender XDR logs. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.t1090
+  - attack.t1205
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  let ConsultedTime = ago(1h);
+  let TorRelayData1 = 
+      externaldata(exit_node: string) 
+      [@"https://raw.githubusercontent.com/SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst"] 
+      with (format="txt")
+      | summarize by exit_node;
+  let TorRelayData2 = 
+      externaldata(exit_node: string) 
+      [@"https://check.torproject.org/exit-addresses"] 
+      with (format="txt")
+      | summarize by exit_node;
+  let AllTorRelays = union TorRelayData1, TorRelayData2
+      | summarize by exit_node;
+  AllTorRelays
+  | join kind=inner (
+      DeviceNetworkEvents
+      | where TimeGenerated > ConsultedTime
+      | project DeviceId, TimeGenerated, LocalIP, RemoteIP, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessFolderPath
+  ) on $left.exit_node == $right.RemoteIP
+  | join kind=inner (
+      DeviceInfo
+      | distinct DeviceId, PublicIP, DeviceName
+  ) on DeviceId
+  | join kind=inner (
+      DeviceLogonEvents
+      | summarize arg_max(TimeGenerated, *) by DeviceId  // Get the most recent logon per device
+      | project DeviceId, AccountName, LogonTimeGenerated = TimeGenerated, AccountSid
+  ) on DeviceId
+  | project TimeGenerated, DeviceId, DeviceName, LocalPublicIP = PublicIP, LocalIP, TorIP = exit_node, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessFolderPath, AccountName, AccountSid

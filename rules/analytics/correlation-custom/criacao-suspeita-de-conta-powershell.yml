@@ -1,0 +1,50 @@
+title: "[Correlacao] Criacao Suspeita de Conta - PowerShell"
+id: cfa0c068-235d-4f03-b591-e68055304008
+status: experimental
+description: |
+  consulta below Identifica creation de unusual identity by Europium actor to mimic Microsoft Exchange Health Manager Service conta using Exchange PowerShell commands Reference: https://www.microsoft.com/security/blog/2022/09/08/microsoft-investigates-iranian-attacks-contra--albanian-government/ Creation: <TICKET_ID> Revision: <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/25
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1136
+logsource:
+  product: azure
+  service: sentinel-custom
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 12 hora(s)
+# Janela de dados (queryPeriod / lookup): 12 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Correlacao Customizada
+# --------------------------------------------------------------
+kql: |
+  (union isfuzzy=true
+  (SecurityEvent
+  | where EventID==4688
+  | where CommandLine has_any ("New-Mailbox","Update-RoleGroupMember") and CommandLine has "HealthMailbox55x2yq"
+  | project TimeGenerated, DeviceName = Computer, AccountName = SubjectUserName, AccountDomain = SubjectDomainName, ProcessName, ProcessNameFullPath = NewProcessName, EventID, Activity, CommandLine, EventSourceName, Type
+  | extend InitiatingProcessAccount = strcat(AccountDomain, "\\", AccountName)
+  ),
+  (DeviceProcessEvents
+  | where ProcessCommandLine has_any ("New-Mailbox","Update-RoleGroupMember") and ProcessCommandLine has "HealthMailbox55x2yq"
+  | extend timestamp = TimeGenerated, AccountDomain = InitiatingProcessAccountDomain, AccountName = InitiatingProcessAccountName
+  | extend InitiatingProcessAccount = strcat(AccountDomain, "\\", AccountName)
+  )
+  )
+  | extend HostName = tostring(split(DeviceName, ".")[0]), DomainIndex = toint(indexof(DeviceName, '.'))
+  | extend HostNameDomain = iff(DomainIndex != -1, substring(DeviceName, DomainIndex + 1), DeviceName)

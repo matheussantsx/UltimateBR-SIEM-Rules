@@ -1,0 +1,65 @@
+title: "[AD / Windows] Uso Suspeito de Conta Valida"
+id: b665aedc-d19d-45e9-b0ed-bb5432e8bdbe
+status: experimental
+description: |
+  Identifica when a non-whitelisted privileged conta renames another conta on DA. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/04/07
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1078
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 4 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let TiempoIntentoDeSesion = ago(2h);
+  let AdminWhiteList = (_GetWatchlist('<WATCHLIST_ADMINCREATEUSER_CUSTOMIZAR>') | project SearchKey);
+  SecurityEvent
+  | where TimeGenerated >= TiempoIntentoDeSesion 
+  | where EventID == 4781 // 4781 - Account renamed
+  | extend EvData = parse_xml(EventData)
+  | extend EventDetail = EvData.EventData.Data
+  | extend OldTargetUserName = EventDetail.[0].["#text"] 
+  | extend NewTargetUserName = EventDetail.[1].["#text"]
+  | extend TargetDomainName = EventDetail.[2].["#text"]
+  | extend PrivilegeList = EventDetail.[8].["#text"]
+  | extend Description = "Identifica quando uma conta é renomeada."
+  | project
+      TimeGenerated,
+      TargetUserName,
+      AccountType,
+      Computer,
+      WorkstationName,
+      Activity,
+      IpAddress,
+      NewProcessName,
+      ParentProcessName,
+      Process,
+      SubjectAccount,
+      AdminAcount=SubjectUserName,
+      OldTargetUserName,
+      NewTargetUserName,
+      TargetDomainName,
+      PrivilegeList, Description
+  | where AdminAcount !in (AdminWhiteList) and NewTargetUserName !startswith @"#"

@@ -1,0 +1,72 @@
+title: "[Defender Endpoint] Comunicacao C2 via Protocolo de Aplicacao - Exploracao de CVE"
+id: cabd9431-02f0-4e6b-abc2-34beb390d334
+status: experimental
+description: |
+  Following relevant public analysis reports sobre CVE-2023-36884 exploit, following consulta may help to search for second stage discarded file and locate an Identifica unique URL marker. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/11/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.command_and_control
+  - attack.t1211
+  - attack.t1071
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  DeviceNetworkEvents 
+  | where ActionType == "HttpConnectionInspected"
+  // Filtra apenas o tráfego HTTP de saída
+  | where RemoteIP !startswith "10." and RemoteIP !startswith "172.16." and RemoteIP !startswith "192.168."
+  | extend json = todynamic(AdditionalFields)
+  | extend method = tostring(json.method), uri = tostring(json.uri)
+  | where method == "GET"
+  // IOCs de rede
+  | where uri has_any (dynamic(["finformservice","MSHTML_C7","65.21.27.250","finformservicecom","BentaxWorld","penofach","Altimata"]))
+  | where RemoteIP has_any (dynamic(["45.9.148.118","104.234.239.26","45.9.148.219","74.50.94.156","66.23.226.102","209.127.116.190", "65.21.27.250"]))
+  // Prepara o lado esquerdo
+  | project NetworkTime = TimeGenerated, DeviceId, RemoteIP, uri, method 
+  | join kind=inner (
+      DeviceFileEvents
+      | where ActionType == "FileCreated"
+      | where FolderPath startswith @"C:\Users\"
+      | where FolderPath has @"AppData\Roaming\Microsoft\Office\Recent\"
+      | where FileName has_any (dynamic(['File001.url', 'calc.exe','Letter_NATO_Summit_Vilnius_2023_ENG.docx','afchunk.rtf','Overview_of_UWCs_UkraineInNATO_campaign.docx']))
+      // Prepara o lado direito
+      | project FileTime = TimeGenerated, DeviceId, FolderPath, FileName, InitiatingProcessFileName
+  ) on DeviceId
+  // --- VERIFICAÇÃO DA JANELA DE TEMPO (CORREÇÃO DE SINTAXE) ---
+  // Adiciona o filtro de tempo *APÓS* o join: a criação do arquivo (FileTime) deve ter ocorrido
+  // em um período de até 5 minutos (300s) após o evento de rede (NetworkTime).
+  | where FileTime between (NetworkTime .. NetworkTime + 300s)
+  // | project-away DeviceId1 // Opcional: remove o DeviceId duplicado
+  | project 
+      NetworkTime, 
+      FileTime, 
+      DeviceId, 
+      RemoteIP, 
+      uri, 
+      FileName, 
+      FolderPath, 
+      InitiatingProcessFileName

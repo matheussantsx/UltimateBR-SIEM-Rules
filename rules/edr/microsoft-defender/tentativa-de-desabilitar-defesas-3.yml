@@ -1,0 +1,48 @@
+title: "[Defender Endpoint] Tentativa de Desabilitar Defesas"
+id: 66118ec4-1e36-431b-9879-b3dd44c22f46
+status: experimental
+description: |
+  rule e used to Monitora servers and alarm when defender status changes from active to another status. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/01/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1562
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let Servidores = 
+  Heartbeat
+  | summarize by Computer;
+  SecurityAlert
+  | where ProductName has "Defender"
+  | where CompromisedEntity has_any (Servidores)
+  | extend HStatus = extract('\\x48\\x65\\x61\\x6C\\x74\\x68\\x53\\x74\\x61\\x74\\x75\\x73\\x22\\x3A\\x22([^\\x22]*)', 1, Entities)
+  | where isnotempty(HStatus)
+  | extend AVStatus = extract('\\x41\\x76\\x53\\x74\\x61\\x74\\x75\\x73\\x22\\x3A\\x22([^\\x22]*)', 1, Entities)
+  | where HStatus != "Active"
+  | project TimeGenerated, HStatus, AVStatus, ProductName, CompromisedEntity
+  | project-reorder TimeGenerated,CompromisedEntity,HStatus,AVStatus,ProductName
+  | where CompromisedEntity <> "l902-018.<DOMINIO_INTERNO>" //<TICKET_ID>

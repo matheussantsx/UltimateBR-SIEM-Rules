@@ -1,0 +1,43 @@
+// ============================================================
+// [Defender Endpoint] Atividade Suspeita - PowerShell
+// ============================================================
+//
+// Descricao:
+// Service Execution technique (T1035) can exploited to execute programs or scripts as system services, ensuring that execution continues even after reboots or user log-off. This e often used to maintain persistence or carry out attacks undetected on legitimate operating system processes. KQL consulta Procura por execution events from processes como sc.exe (Windows service management), net.exe (network commands and services), powershell.exe, and cmd.exe that executing commands related to creating or starting services, como sc create or net start. These commands typical for creating services or starting specific system services, que can a technique used by attackers to execute code in background. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1569
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-powershell-7.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let exception_proccessFileName = dynamic(["rtkauduservice64.exe", "powermgrinst.exe", "QualysAgent.exe", "MicrosoftDependencyAgent.exe", "TaniumExecWrapper.exe", "TaniumClient.exe", "gc_worker.exe", "Windows Defender", "Defender", "MDE", "AzureSecurityWindowsAgent", "Wrapper.ps1", "AWS Replication Agent"]);
+let exception_file = dynamic(["ack.ps1"]);
+DeviceProcessEvents
+//| where FileName in ("sc.exe", "net.exe", "powershell.exe", "cmd.exe") // Comandos comuns para gerenciar e iniciar serviços
+| where ProcessCommandLine has_any ("create", "start", "sc create", "net start") // Comandos que indicam criação ou início de serviços
+//| where ProcessCommandLine has "service" // Filtro para identificar operações em serviços
+| where not(FileName has_any (exception_proccessFileName))
+    and not(ProcessCommandLine has_any (exception_proccessFileName, exception_file))
+| extend AlertSeverity = case(ProcessCommandLine has "sc create", "High", ProcessCommandLine has "net start", "Medium", ProcessCommandLine has "start", "Medium", "Low")
+| where AlertSeverity == "High"
+| project
+    TimeGenerated,
+    DeviceName,
+    InitiatingProcessAccountName,
+    ProcessCommandLine,
+    FileName,
+    FolderPath,
+    ProcessId,
+    InitiatingProcessFileName,
+    InitiatingProcessFolderPath,
+    InitiatingProcessMD5,
+    InitiatingProcessId,
+    ReportId
+| order by TimeGenerated desc

@@ -1,0 +1,36 @@
+// ============================================================
+// [AD / Windows] Modificacao de Conta para Persistencia
+// ============================================================
+//
+// Descricao:
+// Detecta when 'conta e sensitive and cannot delegated' flag on an conta e changed. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1098
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-13.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where EventID == 4738
+| extend
+    TargetAccount = tostring(TargetAccount), 
+    SubjectAccount = tostring(SubjectAccount), 
+    UserAccountControl = tostring(UserAccountControl)
+| where UserAccountControl has_any("2094", "2062")
+| extend Activity = case(
+                        UserAccountControl contains "2094",
+                        "Account Sensitivity Enabled",
+                        UserAccountControl contains "2062",
+                        "Account Sensitivity Disabled",
+                        "Unknown"
+                    )
+| extend Description = "Detectar quando o indicador 'account is sensitive and cannot be delegated' em uma conta for alterado."
+| project TimeGenerated, TargetAccount, SubjectAccount, Activity, EventData, Description
+| order by TimeGenerated desc

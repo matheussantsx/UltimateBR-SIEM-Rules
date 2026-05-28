@@ -1,0 +1,128 @@
+title: "[AWS WAF] Atividade Suspeita - Geolocalizacao Anomala"
+id: 13208cdc-4514-4b15-857a-e4664379faf8
+status: experimental
+description: |
+  Detecta requests containing sequences from known malicioso User Agents. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/15
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.reconnaissance
+  - attack.t1595
+  - attack.t1590
+  - attack.t1589
+logsource:
+  product: aws
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'aws'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: High
+# Vendor: Amazon Web Services | Produto: AWS WAF
+# --------------------------------------------------------------
+kql: |
+  let intervalo_maximo = 1;
+  AWS_WAF_LOGS_CL
+  | where TimeGenerated > ago(1h)
+  | where httpRequest_headers_s has_any ('Nikto', 'hydra', 'advanced email extractor', 'brutus', 'cgichk', 'cisco-torch', 'scanner', 'datacha0s', 'dirbuster', 'grabber', 'havij', 'internet ninja', 'masscan', 'morfeus', 'mysqloit', 'n-stealth', 'nessus', 'netsparker', 'nmap nse', 'nmap scripting engine', 'nmap-nse', 'nsauditor', 'openvas', 'pangolin', 'qualys was', 'security scan', 'springenwerk', 'sql power injector', 'sqlmap', 'sqlninja', 'w3af.sf.net', 'w3af.sourceforge.net', 'w3af.org', 'webbandit', 'webinspect', 'webvulnscan', 'xmlrpc exploit', 'WPScan', 'XSpider', 'Webster', 'fantomCrew', 'fantomBrowser')
+      and action_s has "ALLOW"
+      and httpRequest_headers_s !has "QR Scanner Android"
+  | join kind= leftouter (
+      KongEvents_CL
+      | project
+          TimeGenerated,
+          client_ip_s,
+          environment_s,
+          request_method_s,
+          request_url_s,
+          request_path_s,
+          response_status_d,
+          Type
+      )
+      on $left.httpRequest_clientIp_s == $right.client_ip_s
+  | where request_path_s == httpRequest_uri_s
+  | extend time_diff = abs(datetime_diff('minute', TimeGenerated, TimeGenerated1))
+  | where intervalo_maximo >= time_diff
+  | where tostring(response_status_d) startswith "2"
+  | where tostring(httpRequest_headers_s) !contains '{"name":"refererorigin","value":"https://www.pangleglobal.com/"}' //<TICKET_ID>
+  // Adiciona o novo campo TriggerTerm
+  | extend TriggerEvent = case(
+      httpRequest_headers_s contains 'Nikto', 'Nikto',
+      httpRequest_headers_s contains 'hydra', 'hydra',
+      httpRequest_headers_s contains 'advanced email extractor', 'advanced email extractor',
+      httpRequest_headers_s contains 'brutus', 'brutus',
+      httpRequest_headers_s contains 'cgichk', 'cgichk',
+      httpRequest_headers_s contains 'cisco-torch', 'cisco-torch',
+      httpRequest_headers_s contains 'scanner', 'scanner',
+      httpRequest_headers_s contains 'datacha0s', 'datacha0s',
+      httpRequest_headers_s contains 'dirbuster', 'dirbuster',
+      httpRequest_headers_s contains 'grabber', 'grabber',
+      httpRequest_headers_s contains 'havij', 'havij',
+      httpRequest_headers_s contains 'internet ninja', 'internet ninja',
+      httpRequest_headers_s contains 'masscan', 'masscan',
+      httpRequest_headers_s contains 'morfeus', 'morfeus',
+      httpRequest_headers_s contains 'mysqloit', 'mysqloit',
+      httpRequest_headers_s contains 'n-stealth', 'n-stealth',
+      httpRequest_headers_s contains 'nessus', 'nessus',
+      httpRequest_headers_s contains 'netsparker', 'netsparker',
+      httpRequest_headers_s contains 'nmap nse', 'nmap nse',
+      httpRequest_headers_s contains 'nmap scripting engine', 'nmap scripting engine',
+      httpRequest_headers_s contains 'nmap-nse', 'nmap-nse',
+      httpRequest_headers_s contains 'nsauditor', 'nsauditor',
+      httpRequest_headers_s contains 'openvas', 'openvas',
+      httpRequest_headers_s contains 'pangolin', 'pangolin',
+      httpRequest_headers_s contains 'qualys was', 'qualys was',
+      httpRequest_headers_s contains 'security scan', 'security scan',
+      httpRequest_headers_s contains 'springenwerk', 'springenwerk',
+      httpRequest_headers_s contains 'sql power injector', 'sql power injector',
+      httpRequest_headers_s contains 'sqlmap', 'sqlmap',
+      httpRequest_headers_s contains 'sqlninja', 'sqlninja',
+      httpRequest_headers_s contains 'w3af.sf.net', 'w3af.sf.net',
+      httpRequest_headers_s contains 'w3af.sourceforge.net', 'w3af.sourceforge.net',
+      httpRequest_headers_s contains 'w3af.org', 'w3af.org',
+      httpRequest_headers_s contains 'webbandit', 'webbandit',
+      httpRequest_headers_s contains 'webinspect', 'webinspect',
+      httpRequest_headers_s contains 'webvulnscan', 'webvulnscan',
+      httpRequest_headers_s contains 'xmlrpc exploit', 'xmlrpc exploit',
+      httpRequest_headers_s contains 'WPScan', 'WPScan',
+      httpRequest_headers_s contains 'XSpider', 'XSpider',
+      httpRequest_headers_s contains 'Webster', 'Webster',
+      httpRequest_headers_s contains 'fantomCrew', 'fantomCrew',
+      httpRequest_headers_s contains 'fantomBrowser', 'fantomBrowser',
+      // Valor padrão se nenhum dos termos acima for encontrado (o que é improvável devido ao where inicial)
+      'Other'
+  )
+  | summarize
+      StartTime = min(TimeGenerated),
+      EndTime = max(TimeGenerated),
+      Total_connections = count()
+      by
+      TimeGenerated,
+      TriggerEvent,
+      httpRequest_clientIp_s,
+      action_s,
+      httpRequest_country_s,
+      httpRequest_httpMethod_s,
+      httpRequest_uri_s,
+      httpRequest_headers_s,
+      client_ip_s,
+      environment_s,
+      request_method_s,
+      request_url_s,
+      request_path_s,
+      response_status_d,
+      Type1

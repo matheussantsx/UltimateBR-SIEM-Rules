@@ -1,0 +1,67 @@
+title: "[Defender for Identity] Varredura de Servicos de Rede"
+id: 2ed2ba02-5382-4c99-94de-67df3090d4a9
+status: experimental
+description: |
+  “Network mapping reconnaissance (DNS)” in Microsoft Defender for Identity This alert indicates that a process or activity has been Identifica performing DNS consulta at a high frequency or with a suspeito pattern to discover services, hosts or devices within network. This behavior e characteristic de reconnaissance activities (initial phase de cyber attacks), como:. Network mapping by automated tools, enumeration de domain names (subdomains or internal servers), Searching for services to Identifica possible points de attack <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1046
+  - attack.t1018
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 15 minuto(s)
+# Janela de dados (queryPeriod / lookup): 30 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where AlertName == "Network mapping reconnaissance (DNS)"
+  | extend EntitiesParsed = parse_json(Entities)
+  | mv-expand EntitiesParsed
+  | extend 
+      EntityId = tostring(EntitiesParsed.Id),
+      HostName = tostring(EntitiesParsed.HostName),
+      DnsDomain = tostring(EntitiesParsed.DnsDomain),
+      EntityType = tostring(EntitiesParsed.Type),
+      ShouldResolveIp = tostring(EntitiesParsed.ShouldResolveIp),
+      Tags = EntitiesParsed.Tags
+  | mv-expand Tags
+  | extend 
+      ProviderName = tostring(Tags.ProviderName),
+      TagId = tostring(Tags.TagId),
+      TagName = tostring(Tags.TagName),
+      TagType = tostring(Tags.TagType)
+  | summarize
+      HostNames = make_list(HostName),
+      DnsDomains = make_list(DnsDomain),
+      EntityIds = make_list(EntityId),
+      EntityTypes = make_list(EntityType),
+      ShouldResolveIps = make_list(ShouldResolveIp),
+      Providers = make_list(ProviderName),
+      TagIds = make_list(TagId),
+      TagNames = make_list(TagName),
+      TagTypes = make_list(TagType)
+      by TimeGenerated, AlertName, AlertSeverity, Description
+  | project 
+      TimeGenerated, AlertName, AlertSeverity, Description,
+      HostNames, DnsDomains, EntityIds, EntityTypes, ShouldResolveIps, Providers, TagIds, TagNames, TagTypes

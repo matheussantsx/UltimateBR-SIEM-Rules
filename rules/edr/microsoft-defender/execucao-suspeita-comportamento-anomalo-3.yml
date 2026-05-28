@@ -1,0 +1,56 @@
+title: "[Defender Endpoint] Execucao Suspeita - Comportamento Anomalo"
+id: cd8de01a-c7ce-4864-8664-dc7a81c32bf6
+status: experimental
+description: |
+  This consulta Monitora command execution events related to Dynamic Data Exchange (DDE) technique. This technique allows comunicacao between Windows applications and can exploited by adversaries to execute malicioso code without interacting directly with macros. consulta analyzes process execution logs to Identifica common parameters, como DDEAUTO and DDE, used in attacks. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/11
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1559
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de uso malicioso de DDE
+  DeviceProcessEvents
+  | where ProcessCommandLine has_any ("DDEAUTO", "DDE")  // Identifica parâmetros relacionados ao DDE
+  | extend SuspiciousCommand = 
+      case(
+          ProcessCommandLine matches regex @"\bDDEAUTO\b.*[^\s]+\.[^\s]+", "Potential DDEAUTO command execution",
+          ProcessCommandLine matches regex @"\bDDE\b.*[^\s]+\.[^\s]+", "Potential DDE command execution",
+          "Unknown")
+  | where SuspiciousCommand != "Unknown"
+  | project
+      TimeGenerated,
+      DeviceName,
+      FileName,
+      ProcessCommandLine,
+      SuspiciousCommand,
+      InitiatingProcessAccountName,
+      InitiatingProcessFileName,
+      InitiatingProcessCommandLine,
+      DeviceId,
+      ReportId
+  | order by TimeGenerated desc

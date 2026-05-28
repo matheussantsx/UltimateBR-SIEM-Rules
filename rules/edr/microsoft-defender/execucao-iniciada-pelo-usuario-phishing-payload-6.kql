@@ -1,0 +1,30 @@
+// ============================================================
+// [Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload)
+// ============================================================
+//
+// Descricao:
+// Detecta when there e one or more suspeito activities on multiple endpoints within a one-hour time period, an exception e made for servers. Revision update: <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1204, T0863
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let Servers = (_GetWatchlist('<WATCHLIST_SERVERS_CUSTOMIZAR>') | project SearchKey);
+DeviceEvents
+| where not (DeviceName has_any(Servers))
+| extend ThreatName = AdditionalFields.ThreatName
+| where isnotempty(ThreatName)
+| where ThreatName !contains "Win32/CustomEnterpriseBlock"
+| summarize FirstEvent = min(TimeGenerated), LastEvent = max(TimeGenerated), ThreatList = make_set(tostring(ThreatName)), DeviceNameList = make_set(DeviceName), FileList = make_set(FileName), FileIPLIst = make_set(FileOriginIP),FileURLLIst = make_set(FileOriginUrl), InitiatingProcessAccountLIst = make_set(InitiatingProcessAccountName) by ActionType,bin(TimeGenerated,1h)
+| extend ThreatCountDevices= array_length(DeviceNameList)
+| where ThreatCountDevices > 3
+|project-reorder FirstEvent,LastEvent,ActionType,InitiatingProcessAccountLIst,DeviceNameList,ThreatCountDevices
+| project-away TimeGenerated

@@ -1,0 +1,36 @@
+// ============================================================
+// [Azure SQL] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Monitora SQL audit logs for improper or unauthorized actions performed by administrative contas (DatabaseAdmins) on database servers, excluding known development environments. It Detecta potentially malicioso activities como changes to schema, object manipulation, or unauthorized access tentativas by specific admin usuarios. Revision update: <TICKET_ID> <TICKET_ID> Playbook for this use-case can found here: <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Azure SQL / SQL Audit
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, PrivilegeEscalation, CredentialAccess, Impact
+// MITRE Techniques:   T1078, T1548, T1003, T1565
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-20.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let DBAdmins = (_GetWatchlist('<WATCHLIST_DATABASEADMINS_CUSTOMIZAR>') | project SearchKey);
+WindowsEvent
+| extend EventDataString = tostring(EventData)
+| extend EventTime = extract(@"event_time:(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", 1, EventDataString)
+| extend ActionID = extract(@"action_id:([^\s]+)", 1, EventDataString)
+| extend ServerPrincipalId = extract(@"server_principal_id:([^\s]+)", 1, EventDataString)
+| extend PrincipalId = extract(@"principal_id:([^\s]+)", 1, EventDataString)
+| extend ObjectName = extract(@"object_name:([^\s]+)", 1, EventDataString)
+| extend Statement = extract(@"statement:([^\s]+)", 1, EventDataString)
+| extend ServerInstanceName = extract(@"server_instance_name:([^\s]+)", 1, EventDataString)
+| extend SchemaName = extract(@"schema_name:([^\s]+)", 1, EventDataString)
+| extend ServerPrincipalName = extract(@"server_principal_name:([^\s]+)", 1, EventDataString)
+| extend DatabaseName = extract(@"database_name:([^\s]+)", 1, EventDataString)
+| where ServerPrincipalName has_any (DBAdmins) // LISTA DE DBADMINS QUE NÃO PODEM REALIZAR OPERAÇÕES
+| where not(ServerInstanceName has ("SISAB051H\\\\DESENV")) // DESCONSIDERAR ESTA INSTÂNCIA DE TESTE
+| project-away EventDataString
+| project TimeGenerated, EventTime, DatabaseAdmin = ServerPrincipalName,ServerInstanceName, ActionID, Statement, DatabaseName, ServerPrincipalId, PrincipalId, ObjectName, Computer

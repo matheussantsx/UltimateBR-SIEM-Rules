@@ -1,0 +1,42 @@
+title: "[Defender Endpoint] Reconhecimento Interno - Comportamento Anomalo"
+id: b09af812-8c95-4955-8321-a186ad20fd24
+status: experimental
+description: |
+  This consulta aims to Detecta tentativas to discover browser information through DNS consulta made by popular browsers (como Chrome, Firefox, Edge and Internet Explorer). T1217 technique involves using DNS to collect information about browser, como versions and configuration characteristics, often by searching sites como google.com, bing.com, and other search servers. consulta focuses on identifying DnsQuery events originating from these browsers, trying to map whether there has been suspeito activity related to technique behavior. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/11
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1217
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  DeviceNetworkEvents
+  | where ActionType == "DnsQuery"
+  | where InitiatingProcessFileName in ('chrome.exe', 'firefox.exe', 'iexplore.exe', 'msedge.exe')  // Adapte os navegadores conforme necessário
+  | where RemoteUrl has_any ('google.com', 'yahoo.com', 'bing.com') // Sites usados frequentemente por navegadores para obter informações
+  | project TimeGenerated, DeviceName, InitiatingProcessFileName,InitiatingProcessAccountName,InitiatingProcessCommandLine, RemoteUrl, ActionType, ReportId
+  | extend AlertSeverity = case(RemoteUrl has "google.com", "Medium", RemoteUrl has "bing.com", "Low", "High")  // Defina severidade conforme os domínios encontrados
+  | order by TimeGenerated desc

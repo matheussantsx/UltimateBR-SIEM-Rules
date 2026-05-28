@@ -1,0 +1,46 @@
+title: "[Azure] Uso Suspeito de Conta Valida"
+id: e30e9685-f1fb-4556-b556-43d49acf8d11
+status: experimental
+description: |
+  You do not have permissions to run this consulta. Try resetting alert rule by editing and saving it (without changing any settings). Verifies bem-sucedido logins (ResultType ==0) from malicioso IPs based on table "ThreatIntelligenceIndicator" from <TOKEN_CLIENTE> Workspace. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/12
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let ExceptionSubnetListIP = toscalar(_GetWatchlist('<WATCHLIST_EXCEPTIONSUBNETS_CUSTOMIZAR>')| summarize make_list(SearchKey));
+  let Tempo_IoC = 14d;
+  SigninLogs
+  |where TimeGenerated > ago(1h)
+  |where ResultType == 0 //Login com sucesso
+  |where not(ipv4_is_in_any_range(tostring(IPAddress), ExceptionSubnetListIP))
+  |join kind=inner (workspace('189dbf12-1ee1-417a-99b0-91aaecc69029').ThreatIntelligenceIndicator // <comentario removido na anonimizacao>
+  |where TimeGenerated > Tempo_IoC 
+  |where NetworkIP !has ""
+  )on $left.IPAddress ==  $right.NetworkIP
+  |project TimeGenerated, Identity, UserPrincipalName, OperationName, ResultType, ResultDescription, AppDisplayName, ClientAppUsed, DeviceDetail, ResourceDisplayName, IPAddress, Location, LocationDetails, ConditionalAccessStatus, AuthenticationContextClassReferences, AuthenticationDetails, AuthenticationRequirement, AuthenticationRequirementPolicies, MfaDetail, ConditionalAccessPolicies

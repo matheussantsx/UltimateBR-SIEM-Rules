@@ -1,0 +1,58 @@
+title: "[Azure] Tentativa de Dump de Credenciais"
+id: 0ab934a5-5c47-4cfd-abb6-aed3572d3e65
+status: experimental
+description: |
+  This consulta Procura por a few sensitive subscription-level events based on Azure Activity Logs. For example this Monitora for operation name 'Create or Update Snapshot' que e used for creating backups but could misused by attackers to dump hashes or extract sensitive information from disk.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.persistence
+  - attack.t1003
+  - attack.t1098
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let starttime = 14d;
+  let endtime = 1d;
+  // The number of operations below which an IP address is considered an unusual source of role assignment operations
+  let alertOperationThreshold = 5;
+  let SensitiveOperationList = dynamic(
+  ["List keys", "List Storage Account Keys", "Register Subscription", "Create or Update Snapshot", "Create or Update Network Security Group"]);
+  let SensitiveActivity = AzureActivity
+  | where OperationNameValue in~ (SensitiveOperationList)
+  | where ActivityStatusValue =~ "Succeeded";
+  SensitiveActivity
+  | where TimeGenerated between (ago(starttime) .. ago(endtime))
+  | summarize count() by CallerIpAddress, Caller
+  | where count_ >= alertOperationThreshold
+  | join kind = rightanti ( 
+  SensitiveActivity
+  | where TimeGenerated >= ago(endtime)
+  | summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), ActivityTimeStamp = makelist(TimeGenerated), ActivityStatusValue = makelist(ActivityStatusValue), 
+  OperationIds = makelist(OperationId), CorrelationIds = makelist(CorrelationId), Resources = makelist(Resource), ResourceGroups = makelist(ResourceGroup), ResourceIds = makelist(ResourceId), ActivityCountByCallerIPAddress = count()  
+  by CallerIpAddress, Caller, OperationNameValue
+  ) on CallerIpAddress, Caller
+  | extend timestamp = StartTimeUtc, AccountCustomEntity = Caller, IPCustomEntity = CallerIpAddress

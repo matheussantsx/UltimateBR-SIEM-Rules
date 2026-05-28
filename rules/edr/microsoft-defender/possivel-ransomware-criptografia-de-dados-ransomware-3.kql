@@ -1,0 +1,123 @@
+// ============================================================
+// [Defender Endpoint] Possivel Ransomware (Criptografia de Dados) - Ransomware
+// ============================================================
+//
+// Descricao:
+// Identifica security alerts generated when a file or conexao de rede associados com known ransomware activity groups e Detecta on Monitora systems. This Detecta rule parses and enriches context de each alert to provide detailed information on associated entities, facilitating further investigation and response actions. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      Impact
+// MITRE Techniques:   T1486, T1471, T1489
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  possivel-ransomware-criptografia-de-dados-ransomware-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Step 1: Retrieve and process ransomware alerts
+let HiddenTearAlerts = SecurityAlert
+| where AlertName == "A file or network connection related to a ransomware-linked emerging threat activity group detected"
+| extend Entities = parse_json(Entities)
+| mv-expand Entities
+| extend Domain = tostring(Entities["DnsDomain"]),
+         LastExternalIPAddress = tostring(Entities["LastExternalIpAddress"]),
+         LastIPAddress = tostring(Entities["LastIpAddress"]),
+         User = tostring(Entities["DisplayName"]),
+         DeviceName = tostring(Entities["HostName"]),
+         AvStatus = tostring(Entities["AvStatus"]),
+         UrlAccessed = tostring(Entities["Url"]),
+         FileName = tostring(Entities.Name),
+         LastSeen = tostring(Entities.LastSeen),
+         LoggedOnUsers = parse_json(tostring(Entities.LoggedOnUsers))[0].AccountName,
+         MdatpDeviceId = Entities.MdatpDeviceId,
+         RiskScore = Entities.RiskScore,
+         AccountName = tostring(Entities.UserPrincipalName),
+         Directory = tostring(Entities.Directory),
+         FileHash = parse_json(tostring(Entities.FileHashes))[0].Value
+| where Status == "New"
+| summarize Domains = array_strcat(make_list_if(Domain, Domain != ""), "; "), 
+            LastExternalIPAddresses = array_strcat(make_list_if(LastExternalIPAddress, LastExternalIPAddress != ""), "; "), 
+            LastIPAddresses = array_strcat(make_list_if(LastIPAddress, LastIPAddress != ""), "; "), 
+            Users = array_strcat(make_list_if(User, User != ""), "; "), 
+            DeviceNames = array_strcat(make_list_if(DeviceName, DeviceName != ""), "; "), 
+            UrlsAccessed = array_strcat(make_list_if(UrlAccessed, UrlAccessed != ""), "; "),
+            AvStatuses = array_strcat(make_list_if(AvStatus, AvStatus != ""), "; "),
+            FileNames = array_strcat(make_list_if(FileName, FileName != ""), "; "),
+            LastSeen = array_strcat(make_list_if(LastSeen, LastSeen != ""), "; "),
+            LoggedOnUsers = array_strcat(make_list_if(LoggedOnUsers, LoggedOnUsers != ""), "; "),
+            MdatpDeviceIds = array_strcat(make_list_if(MdatpDeviceId, MdatpDeviceId != ""), "; "),
+            RiskScore = array_strcat(make_list_if(RiskScore, RiskScore != ""), "; "),
+            Directories = array_strcat(make_list_if(Directory, Directory != ""), "; "),
+            FileHashes = array_strcat(make_list_if(FileHash, FileHash != ""), "; "),
+            AccountNames = array_strcat(make_list_if(AccountName, AccountName != ""), "; ")
+            by TimeGenerated, AlertName, Description, Protocol = tostring(parse_json(ExtendedProperties)["Protocol"]), 
+               RiskLevel = tostring(parse_json(ExtendedProperties)["RiskLevel"]), 
+               SourceSystem = tostring(parse_json(ExtendedProperties)["SourceSystem"]), 
+               ThreatCategory = tostring(parse_json(ExtendedProperties)["ThreatCategory"]),
+               ProviderName, AlertType, AlertLink
+| project TimeGenerated, 
+          AlertName, 
+          Description, 
+          Domains, 
+          LastIPAddresses, 
+          LastExternalIPAddresses, 
+          Users, 
+          DeviceNames, 
+          UrlsAccessed, 
+          AvStatuses, 
+          Protocol, 
+          RiskLevel, 
+          SourceSystem, 
+          ThreatCategory, 
+          ProviderName, 
+          AlertType,
+          LastSeen,
+          MdatpDeviceIds,
+          RiskScore,
+          FileHashes,
+          Directories,
+          AccountNames,
+          LoggedOnUsers,
+          FileNames,
+          AlertLink;
+// Step 2: Correlate with DeviceFileEvents based on FileName and summarize correlated file events
+HiddenTearAlerts
+| join kind=inner (
+    DeviceFileEvents
+    | where TimeGenerated >= ago(90d)
+    | extend FileName = tostring(FileName) // Ensure FileName field is in correct format
+    | summarize DeviceFileEventActionTypes = array_strcat(make_set_if(ActionType, ActionType != ""), "; "),
+                DeviceFileEventCommandLine = array_strcat(make_set_if(InitiatingProcessCommandLine, InitiatingProcessCommandLine != ""), "; ")
+                by FileName
+) on $left.FileNames == $right.FileName
+| project TimeGenerated, 
+          AlertName, 
+          Description, 
+          Domains, 
+          LastIPAddresses, 
+          LastExternalIPAddresses, 
+          Users, 
+          DeviceNames, 
+          UrlsAccessed, 
+          AvStatuses, 
+          Protocol, 
+          RiskLevel, 
+          SourceSystem, 
+          ThreatCategory, 
+          ProviderName, 
+          AlertType,
+          LastSeen,
+          MdatpDeviceIds,
+          RiskScore,
+          FileHashes,
+          Directories,
+          AccountNames,
+          LoggedOnUsers,
+          FileNames,
+          AlertLink,
+          DeviceFileEventActionTypes,
+          DeviceFileEventCommandLine
+| order by TimeGenerated desc

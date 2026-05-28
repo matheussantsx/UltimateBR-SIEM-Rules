@@ -1,16 +1,14 @@
 title: "[AD / Windows] Exploracao de Servico Remoto - Tarefa Agendada"
-id: 171791b8-b726-45b8-9c35-2450d1f434a0
+id: f1934182-7bfc-419e-9f55-a75db5121be0
 status: experimental
 description: |
-  This consulta Detecta instances onde an attacker has gained ability to execute code on an ADFS servidor through SMB and Remote Service or Scheduled Task. <comentario removido na anonimizacao>
+  This consulta Detecta instances onde an attacker has gained ability to execute code on an ADFS servidor through SMB and Remote Service or Scheduled Task. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
 author: UltimateBR-SIEM-Rules
-date: 2025/05/08
+date: 2024/09/30
 references:
   - https://attack.mitre.org/
 tags:
-  - attack.credential_access
   - attack.lateral_movement
-  - attack.t1187
   - attack.t1210
 logsource:
   product: windows
@@ -55,7 +53,7 @@ kql: |
   | extend EventDataParsed = parse_xml(EventData)
   | extend SubjectLogonId = tostring(EventDataParsed.EventData.Data[3]["#text"])
   // Check specifically for access to IPC$ share and PIPE\svcctl and PIPE\atsvc for Service Control Services and Schedule Control Services
-  | <HOSTNAME_INTERNO> (
+  | union (
       SecurityEvent
       | where TimeGenerated > ago(timeframe)
       | where Computer in~ (ADFS_Servers)

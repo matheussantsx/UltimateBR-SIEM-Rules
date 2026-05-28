@@ -1,0 +1,23 @@
+// ============================================================
+// [Microsoft 365] Modificacao de Conta para Persistencia
+// ============================================================
+//
+// Descricao:
+// Identifica Office operations that typically rare and can provide capabilities useful to attackers.
+//
+// Provider:           Microsoft - Microsoft 365 / Office Activity
+// Severidade:         Low
+// MITRE Tactics:      Persistence, Collection
+// MITRE Techniques:   T1098, T1114
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+OfficeActivity
+| where Operation in~ ( "Add-MailboxPermission", "Add-MailboxFolderPermission", "Set-Mailbox", "New-ManagementRoleAssignment")
+and not(UserId has_any ('NT AUTHORITY\\SYSTEM (Microsoft.Exchange.ServiceHost)','devilfish-applicationaccount') and Operation in~ ( "Add-MailboxPermission", "Set-Mailbox"))
+| extend timestamp = TimeGenerated, AccountCustomEntity = UserId, IPCustomEntity = ClientIP

@@ -1,0 +1,55 @@
+title: "[Azure] Impacto - Comportamento Anomalo"
+id: 75261d6a-ce27-429e-ad7c-6a9eae592b81
+status: experimental
+description: |
+  Identifica when a rare Resource and ResourceGroup deployment occurs by a previously unseen Caller.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1496
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let szOperationNames = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Resources/deployments/write"]);
+  let starttime = 14d;
+  let endtime = 1d;
+  let RareCaller = AzureActivity
+  | where TimeGenerated between (ago(starttime) .. ago(endtime))
+  | where OperationNameValue in~ (szOperationNames)
+  | project ResourceGroup, Caller, OperationNameValue, CallerIpAddress
+  | join kind=rightantisemi (
+  AzureActivity
+  | where TimeGenerated > ago(endtime)
+  | where OperationNameValue in~ (szOperationNames)
+  | summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), ActivityStatusValue = makeset(ActivityStatusValue), OperationIds = makeset(OperationId), CallerIpAddress = makeset(CallerIpAddress) 
+  by ResourceId, Caller, OperationNameValue, Resource, ResourceGroup
+  ) on Caller, ResourceGroup 
+  | mvexpand CallerIpAddress
+  | where isnotempty(CallerIpAddress);
+  let Counts = RareCaller | summarize ActivityCountByCaller = count() by Caller;
+  RareCaller | join kind= inner (Counts) on Caller | project-away Caller1
+  | extend timestamp = StartTimeUtc, AccountCustomEntity = Caller, IPCustomEntity = tostring(CallerIpAddress)
+  | sort by ActivityCountByCaller desc nulls last

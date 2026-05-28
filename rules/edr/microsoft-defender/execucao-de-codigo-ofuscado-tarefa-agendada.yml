@@ -1,0 +1,45 @@
+title: "[Defender Endpoint] Execucao de Codigo Ofuscado - Tarefa Agendada"
+id: a96aef4e-52d8-461e-96a3-e6070836b87b
+status: experimental
+description: |
+  Identifica potentially malicioso use de standard Windows tools, como: - auditpol.exe: Modify audit settings. - wevtutil.exe: Clear or manipulate evento logs. - attrib.exe: Change file attributes to hide them. - bcdedit.exe and schtasks.exe: Adjust critical settings. Use Case focuses on suspeito arguments (/set, /clear, /disable, /remove) that often used to hide malicioso activities, como clearing logs or manipulating auditing. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/02/13
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1027
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint (Sysmon-equivalent)
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688  // Evento de criação de processo
+  | where NewProcessName has_any ("attrib.exe", "auditpol.exe", "wevtutil.exe", "bcdedit.exe", "schtasks.exe")  // Ferramentas conhecidas para evasão
+  | extend IsSuspiciousCommand =
+      iff(CommandLine has_any ("/set", "/clear", "/disable", "/reset", "remove", "/quiet"), "True", "False")  // Identifica comandos de evasão
+  | where IsSuspiciousCommand == "True"
+  | extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, Account, NewProcessName, CommandLine, ParentProcessName
+  | order by LastSeen desc
+  | limit 50

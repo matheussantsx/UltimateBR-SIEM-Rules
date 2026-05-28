@@ -1,0 +1,42 @@
+// ============================================================
+// [Orca Security] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Monitora alertas de severidade baixa identificados pelo Orca Security sobre a postura de segurança do ambiente AWS (GuardDuty) <comentario removido na anonimizacao>
+//
+// Provider:           Orca Security - Orca Cloud Security
+// Severidade:         Low
+// MITRE Tactics:      InitialAccess, Discovery, Reconnaissance, Persistence, PrivilegeEscalation, DefenseEvasion, Execution, CommandAndControl, Exfiltration, Impact
+// MITRE Techniques:   T1078, T1580, T1595, T1203, T1059, T1098, T1562, T1027, T1071, T1041, T1485
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-35.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let OrcaExclusionList = toscalar(_GetWatchlist('<WATCHLIST_ORCAALERTID_CUSTOMIZAR>')
+    | summarize make_list(SearchKey));
+OrcaAlerts_CL
+| where alert_category_s == "Suspicious activity"
+| where alert_id_s !in (OrcaExclusionList)
+| where parse_json(alert_labels_s)[1] == "source: GuardDuty"
+| where risk_level_s == "low"
+//| where cloud_provider_s == "aws"
+| project-reorder
+    TimeGenerated,
+    alert_id_s,
+    description_s,
+    details_s,
+    risk_level_s,
+    asset_tags_ambiente_s,
+    asset_tags__ambiente_s,
+    asset_category_s,
+    asset_name_s,
+    asset_unique_id_s,
+    asset_state_s,
+    cloud_provider_id_s,
+    recommendation_s,
+    account_name_s

@@ -1,0 +1,44 @@
+title: "[AWS WAF] Execucao via Binario Assinado (LOLBin) - Geolocalizacao Anomala"
+id: ece99d4a-3539-4b0d-a292-a2ea8d060246
+status: experimental
+description: |
+  Detecta possíveis tentativas de acesso indevido ou ataques de força bruta/scraping contra áreas administrativas, vindo de fontes externas que se identificam como "Bots" Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/01/05
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.defense_evasion
+  - attack.t1205
+  - attack.t1218
+logsource:
+  product: aws
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'aws'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Amazon Web Services | Produto: AWS WAF
+# --------------------------------------------------------------
+kql: |
+  AWS_WAF_LOGS_CL
+  | where TimeGenerated > ago(2h)
+  | where httpRequest_uri_s contains @'admin' and httpRequest_uri_s !contains @"type\=js3&sn\"
+  |where httpRequest_headers_s has_any ("cld.<DOMINIO_INTERNO>","<DOMINIO_INTERNO>")
+  | where not(ipv4_is_private(httpRequest_clientIp_s)) and httpRequest_clientIp_s !in ('0.0.0.0', '127.0.0.1') and action_s has "ALLOW" and httpRequest_headers_s contains "Bot"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Total_connections = count() by httpRequest_clientIp_s,httpRequest_country_s, TimeGenerated, action_s,httpRequest_httpMethod_s,httpRequest_headers_s,httpRequest_args_s,httpRequest_uri_s
+  | where Total_connections > 5

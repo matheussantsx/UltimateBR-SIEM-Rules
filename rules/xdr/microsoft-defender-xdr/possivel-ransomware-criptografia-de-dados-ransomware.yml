@@ -1,0 +1,92 @@
+title: "[Defender XDR] Possivel Ransomware (Criptografia de Dados) - Ransomware"
+id: aeadf575-4c9f-4a3d-b843-6afb4d8ee378
+status: experimental
+description: |
+  Threat actors known to encrypt contents de victims device as well as renaming file extensions. This consulta Procura por a criacao de files extension or presence de ransom note. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/09/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1486
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  let RansomwareExtensionsInput1 = externaldata(Extension: string) [
+      @"https://raw.githubusercontent.com/eshlomo1/Ransomware-NOTE/main/ransomware-extension-list.txt",
+      @"https://raw.githubusercontent.com/dannyroemhild/ransomware-fileext-list/master/fileextlist.txt"
+  ] with (format="txt", ignoreFirstRecord=False);
+  let RansomwareExtensionsInput2 = externaldata(Extension: string) [
+      @"https://raw.githubusercontent.com/kinomakino/ransomware_file_extensions/master/extensions.csv"
+  ] with (format="csv", ignoreFirstRecord=False);
+  let RansomwareExtensionsInput = union RansomwareExtensionsInput1, RansomwareExtensionsInput2;
+  let RansomwareExtensionAddition = dynamic(['.misingfromabovelist']); // Add your missing / new extensions in this list.
+  let RansomwareExtensions = materialize (
+       RansomwareExtensionsInput
+       | distinct Extension
+       | extend RawExtention = substring(Extension, 1, string_size(Extension))
+       );
+  union isfuzzy=true
+      (DeviceFileEvents
+      | where ActionType == "FileCreated"
+      | where FileName has_any (RansomwareExtensions) or FileName has_any (RansomwareExtensionAddition)
+      | summarize FileModifications = count(), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) 
+          by 
+          AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,
+          DeviceName,
+          Type,
+          InitiatingProcessId,
+          FileName,
+          FolderPath,
+          EventType = ActionType,
+          Commandline = InitiatingProcessCommandLine,
+          InitiatingProcessFileName,
+          InitiatingProcessSHA256,
+          FileHashCustomEntity = SHA256,
+          AlgorithmCustomEntity = "SHA256"
+      | where FileModifications > 20 and EndTime - StartTime <= 1m
+      | extend HostName = tostring(split(DeviceName, ".")[0]), DomainIndex = toint(indexof(DeviceName, '.'))
+      | extend HostNameDomain = iff(DomainIndex != -1, substring(DeviceName, DomainIndex + 1), DeviceName)
+      ),
+      (_Im_FileEvent_Microsoft365DV02()
+      | where EventType == "FileCreated"
+      | where TargetFilePath endswith ".h0lyenc" or TargetFilePath == "C:\\FOR_DECRYPT.html" or TargetFilePath has_any(RansomwareExtensions)
+      | summarize FileModifications = count(), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) 
+          by
+          ActorUsername,
+          DvcHostname,
+          DvcDomain,
+          DvcId,
+          Type,
+          EventType,
+          FileHashCustomEntity = TargetFileSHA256,
+          Hash,
+          TargetFilePath,
+          Commandline = ActingProcessCommandLine,
+          AlgorithmCustomEntity = "SHA256"
+      | where FileModifications > 20 and EndTime - StartTime <= 1m
+      | extend AccountName = tostring(split(ActorUsername, @'\')[1]), AccountDomain = tostring(split(ActorUsername, @'\')[0])
+      | extend HostName = DvcHostname, HostNameDomain = DvcDomain
+      | extend DeviceName = strcat(DvcHostname, ".", DvcDomain )
+      )

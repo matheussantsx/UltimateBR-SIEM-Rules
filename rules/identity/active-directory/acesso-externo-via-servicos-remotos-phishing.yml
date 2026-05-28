@@ -1,0 +1,56 @@
+title: "[AD / Windows] Acesso Externo via Servicos Remotos - Phishing"
+id: 908b81fd-193b-45da-8997-ad5ad805d99a
+status: experimental
+description: |
+  Identifica all AD-level malicioso DNS comunicacao. For this, 6 external sources used that updated to Identifica malicioso domains. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1133
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let abuse_domain = (externaldata(domain: string )
+  [@"https://raw.githubusercontent.com/stamparm/blackbook/master/blackbook.txt",
+  @"https://raw.githubusercontent.com/BuildBot42/discord-scam-links/main/list.txt",
+  @"https://raw.githubusercontent.com/itayfunes/SteamNitroPhishingLinks/main/Steam-Nitro_URLs",
+  @"https://raw.githubusercontent.com/DevSpen/scam-links/master/src/links.txt",
+  @"https://raw.githubusercontent.com/daltonmenezes/discord-malicious-domains/main/domains/domains.json",
+  @"https://raw.githubusercontent.com/rodanmaharjan/ThreatIntelligence/main/Phishing_Domains.txt"]
+  with (format="txt"))
+  | where domain !startswith "#"
+  | project domain;
+  abuse_domain
+  | join 
+  (
+  IdentityQueryEvents
+  | where Protocol has "DNS"
+  | where IPAddress in (abuse_domain)
+  | where QueryTarget !has "<CLIENTE>"
+  | extend DeviceName = tostring(parse_url(QueryTarget).DeviceName)
+  ) on $left.domain == $right.DeviceName
+  | project-rename  Destination_DNS = QueryTarget
+  | project TimeGenerated, DeviceName, Application, ActionType, Destination_DNS, IPAddress, Protocol, Port, QueryType, DestinationDeviceName, DestinationIPAddress, DestinationPort, AdditionalFields

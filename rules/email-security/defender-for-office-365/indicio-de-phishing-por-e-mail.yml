@@ -1,0 +1,46 @@
+title: "[Defender O365] Indicio de Phishing por E-mail"
+id: 9bccdbe0-c92a-4536-9d52-1506647ded51
+status: experimental
+description: |
+  This Detecta Identifica instances onde a user has accessed a link in an email that was subsequently quarantined by Zero-Hour Auto Purge (ZAP). ZAP e a feature de Microsoft Defender for Office 365 that scans and retroactively quarantines e-mails deemed malicioso or suspeito after delivery. This rule helps security teams Identifica potential user exposure to malicioso URLs and enables rapid response to prevent further compromise. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.execution
+  - attack.t1566
+  - attack.t1204
+logsource:
+  product: m365
+  service: defender-office
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Office 365
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where AlertName == "User accessed a link in an email subsequently quarantined by ZAP"
+  | extend ExtendedProps = parse_json(ExtendedProperties)
+  | extend EmailSubject = tostring(ExtendedProps.EmailSubject),
+           EmailSender = tostring(ExtendedProps.EmailSender),
+           RecipientAddress = tostring(ExtendedProps.RecipientAddress),
+           AccessedUrl = tostring(ExtendedProps.AccessedUrl),
+           QuarantinedTime = todatetime(ExtendedProps.QuarantinedTime)
+  | project TimeGenerated, AlertName, EmailSubject, EmailSender, RecipientAddress, AccessedUrl, QuarantinedTime, AlertSeverity

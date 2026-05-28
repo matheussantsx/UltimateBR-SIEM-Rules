@@ -1,0 +1,33 @@
+// ============================================================
+// [Defender MCAS] Coleta de Dados - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Detecta suspeito inbox forwarding rules created in Microsoft Cloud App Security (MCAS). Attackers often create auto-forwarding rules in a compromised email conta to exfiltrate sensitive e-mails without raising suspicion. rule specifically triggers on new security alerts from MCAS related to suspeito forwarding rules. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Cloud Apps (MCAS)
+// Severidade:         High
+// MITRE Tactics:      Collection
+// MITRE Techniques:   T1114
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  coleta-de-dados-comportamento-anomalo-7.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where ProviderName == "MCAS"  // Microsoft Cloud App Security alerts
+| where AlertName has "Suspicious inbox forwarding rule"
+| where Status == "New"
+| extend Account = tostring(parse_json(Entities)[0].Name),
+         IPAddress = tostring(parse_json(Entities)[1].Address),
+         AppId = tostring(parse_json(Entities)[5].AppId),
+         AppName = tostring(parse_json(Entities)[5].Name),
+         RuteType = tostring(parse_json(Entities)[2].ConfigType),
+         RuleName = tostring(parse_json(Entities)[2].RuleName),
+         MailboxPrimaryAddress = tostring(parse_json(Entities)[2].MailboxPrimaryAddress),
+         MailboxExternalAddress = tostring(parse_json(Entities)[4].MailboxPrimaryAddress)
+| order by TimeGenerated desc
+| project-away DisplayName,SystemAlertId,VendorOriginalId,ProcessingEndTime,Tactics,Type, Techniques, SubTechniques

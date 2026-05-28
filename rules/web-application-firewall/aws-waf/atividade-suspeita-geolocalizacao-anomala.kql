@@ -1,0 +1,82 @@
+// ============================================================
+// [AWS WAF] Atividade Suspeita - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Detecta abnormal web activity, como tentativas to access sensitive or commonly attacked resources (e.g., /admin, wp-config,.env) through AWS WAF within specific time intervals. Detecta correlates these requests with Kong logs, identifying real-time reconnaissance activity from public IPs that make multiple requests within a 1-minute window. Whitelisted and private IPs excluded, focusing on bem-sucedido responses during web reconnaissance phase. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Amazon Web Services - AWS WAF
+// Severidade:         Medium
+// MITRE Tactics:      Reconnaissance, Discovery
+// MITRE Techniques:   T1595, T1083
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  atividade-suspeita-geolocalizacao-anomala.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let TimeWindow = ago(1d);
+let intervalo_maximo = 1;
+let IPWhiteList = toscalar(_GetWatchlist('<WATCHLIST_IPWHITELIST_CUSTOMIZAR>')
+    | project SearchKey);
+let ExceptionSubnetListIP = toscalar(_GetWatchlist('<WATCHLIST_EXCEPTIONSUBNETS_CUSTOMIZAR>')
+    | summarize make_list(SearchKey));
+AWS_WAF_LOGS_CL
+| where TimeGenerated > TimeWindow  // Reduced to TimeWindow defined
+| where action_s != "BLOCK"
+| where httpRequest_headers_s has_any ("User-Agent", "Referer") // Filtering before summarizing
+| where not(httpRequest_clientIp_s in (IPWhiteList)) 
+| where not(ipv4_is_in_any_range(tostring(httpRequest_clientIp_s), ExceptionSubnetListIP))
+| where not(ipv4_is_private(httpRequest_clientIp_s))
+| where httpRequest_headers_s has_any ("cld.<DOMINIO_INTERNO>", "<DOMINIO_INTERNO>")
+| where httpRequest_uri_s has_any ("robots", "admin", "wp-admin", "wp-config", "phpinfo.php", "php.ini", "info", ".env", "version.php", "manage", "favicon.ico", ".sh")
+| where not(httpRequest_uri_s has_any ("chunks", "simulador-agricola-total-admin", "policy-info", "simulador-patrimonio-rural-admin", "simulador-floresta-admin", "sensoriamento-mobile-admin-backend", "simulador-vida-admin", "digital-documentos-sinistro/v1/admin/pesquisar-por-indice", "documentos-sinistro", "aviso-sinistro"))
+| summarize 
+    FirstEvent = min(TimeGenerated),
+    LastEvent = max(TimeGenerated),
+    RequestUrlsCount = count(),  // Replaced dcount with count()
+    RequestList = makeset(httpRequest_uri_s) 
+    by
+    bin(TimeGenerated, 1h),
+    IpAbnormal = tostring(httpRequest_clientIp_s),
+    Country = tostring(httpRequest_country_s)
+| where RequestUrlsCount > 30
+| where not(IpAbnormal in (IPWhiteList)) 
+| join kind=inner (
+    KongEvents_CL
+    | where TimeGenerated > TimeWindow  // Reduced join to TimeWindow defined
+    | project
+        TimeGenerated,
+        KongClientIP = client_ip_s,
+        HTTPMethod = request_method_s,
+        KongStatusCode = response_status_d,
+        RequestURL = request_url_s,
+        Environment = environment_s,
+        KongEventTime = event_time_t
+    )
+    on $left.IpAbnormal == $right.KongClientIP
+| extend time_diff = abs(datetime_diff('minute', FirstEvent, KongEventTime)) 
+| where intervalo_maximo >= time_diff
+| where time_diff >= 1
+| where tostring(KongStatusCode) startswith "2"
+| summarize make_set(HTTPMethod)
+    by
+    IpAbnormal,
+    FirstEvent,
+    LastEvent,
+    Country,
+    Environment,
+    RequestURL,
+    tostring(RequestList),
+    RequestUrlsCount
+| project-reorder
+    FirstEvent,
+    LastEvent,
+    Country,
+    IpAbnormal,
+    RequestUrlsCount,
+    Environment,
+    RequestURL,
+    RequestList

@@ -1,0 +1,67 @@
+title: "[Generico] Reconhecimento Interno - Comportamento Anomalo"
+id: 31d2434d-8f74-47d3-8b57-26dbc77bbf49
+status: experimental
+description: |
+  alert rule was disabled due to too many consecutive failures. Reason: Table used in consulta was not found. Verify that relevant connector e enabled.
+author: UltimateBR-SIEM-Rules
+date: 2022/04/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+logsource:
+  product: generic
+  service: generic
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'generic'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Diversos | Produto: Diversos
+# --------------------------------------------------------------
+kql: |
+  let iislogs = W3CIISLog_CL
+  | extend CSVFields = split(Message, ' ')
+  | project-away TimeGenerated 
+  | extend TimeGenerated  = todatetime(strcat(CSVFields[0],' ',CSVFields[1]))
+  | extend sSiteName = tostring(CSVFields[2])
+  //| extend sSiteName = tostring(CSVFields[3])
+  | extend Computer = tostring(CSVFields[3])
+  | extend sIP = tostring(CSVFields[4])
+  | extend csMethod = tostring(CSVFields[5])
+  | extend csUriStem = tostring(CSVFields[6])
+  | extend csUriQuery = tostring(CSVFields[7])
+  | extend sPort = toint(CSVFields[8])
+  | extend csUserName = tostring(CSVFields[9])
+  | extend cIP = tostring(CSVFields[10])
+  | extend csVersion = tostring(CSVFields[11])
+  | extend csUserAgent = tostring(CSVFields[12])
+  | extend csCookie = tostring(CSVFields[13])
+  | extend csReferer = tostring(CSVFields[14])
+  | extend csHost = tostring(CSVFields[15])
+  | extend scStatus = toint(CSVFields[16])
+  | extend scSubStatus = toint(CSVFields[17])
+  | extend scWin32Status = toint(CSVFields[18])
+  | extend scBytes = toint(CSVFields[19])
+  | extend csBytes = toint(CSVFields[20])
+  | extend TimeTaken = toint(CSVFields[21])
+  | project-away Message,CSVFields;
+  // 942190
+  let pattern = '(?i:(?:[\\\"\'`](?:;?\\s*?(?:having|select|union)\\b\\s*?[^\\s]|\\s*?!\\s*?[\\\"\'`\\w])|(?:c(?:onnection_id|urrent_user)|database)\\s*?\\([^\\)]*?|u(?:nion(?:[\\w(\\s]*?select| select @)|ser\\s*?\\([^\\)]*?)|s(?:chema\\s*?\\([^\\)]*?|elect.*?\\w?user\\()|into[\\s+]+(?:dump|out)file\\s*?[\\\"\'`]|\\s*?exec(?:ute)?.*?\\Wxp_cmdshell|from\\W+information_schema\\W|exec(?:ute)?\\s+master\\.|\\wiif\\s*?\\())';
+  iislogs
+  | where csUriQuery != '-'
+  | where csUriQuery matches regex ['pattern']
+  | extend HostCustomEntity = Computer
+  | extend URLCustomEntity = csUriStem

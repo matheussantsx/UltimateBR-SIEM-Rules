@@ -1,0 +1,26 @@
+// ============================================================
+// [Defender Endpoint] Persistencia - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// This KQL consulta was created to Detecta modifications to Windows registry related to Startup Items (T1165) technique, que involves persistence de threats through entries configured to run automatically during system startup. T1165 technique e used by attackers to ensure that malware or malicioso scripts executed whenever system e restarted, by setting values in HKCU\Software\Microsoft\Windows\CurrentVersion\Run or HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce registry keys. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1037
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  persistencia-comportamento-anomalo-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceRegistryEvents
+| where ActionType in ("CreateRegistryValue", "SetRegistryValue", "DeleteRegistryValue")
+| where RegistryKey has @"\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" or RegistryKey has @"\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"
+| where RegistryValueName has_any ("autostart", "startup", "run", "launch", "autolaunch") // Pode ajustar os nomes dos valores de acordo com a configuração da sua organização
+| project TimeGenerated, DeviceName, InitiatingProcessFileName, InitiatingProcessAccountName,RegistryKey, RegistryValueName, RegistryValueData, ActionType, ReportId
+| extend AlertSeverity = case(ActionType == "CreateRegistryValue", "High", ActionType == "DeleteRegistryValue", "Low", "Medium")
+| order by TimeGenerated desc

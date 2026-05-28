@@ -1,0 +1,73 @@
+title: "[Defender XDR] Execucao Iniciada pelo Usuario (Phishing Payload)"
+id: 84fa2620-820b-489f-9f91-b12b46bce383
+status: experimental
+description: |
+  Monitora eventos de processos e executáveis do ambiente (DeviceEvents) envolvendo Hashs reportadas no MISP
+author: UltimateBR-SIEM-Rules
+date: 2026/04/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.defense_evasion
+  - attack.command_and_control
+  - attack.t1204
+  - attack.t1036
+  - attack.t1105
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 7 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  let timeframe = 7d;
+  let lookup_time = 1h;
+  let MISP_Indicators = ThreatIntelIndicators
+  | where SourceSystem == "MISP"
+  | where TimeGenerated > ago(timeframe)
+  // Prioriza hashes para correlação, expandindo-os para uma linha por hash para facilitar o join
+  | extend DataJson = parse_json(tostring(Data))
+  | extend 
+      MD5 = tostring(DataJson.md5),
+      SHA1 = tostring(DataJson.sha1),
+      SHA256 = tostring(DataJson.sha256),
+      FileName = coalesce(tostring(DataJson.filename), tostring(DataJson.File.filename), tostring(DataJson.File[0].name))
+  | project TimeGenerated, FileName, MD5, SHA1, SHA256, Tags, DataJson
+  | where isnotempty(MD5) or isnotempty(SHA1) or isnotempty(SHA256)
+  | mv-expand Hash = pack_array(MD5, SHA1, SHA256) to typeof(string)
+  | where isnotempty(Hash);
+  DeviceEvents
+  | where TimeGenerated > ago(lookup_time)
+  | where isnotempty(SHA256) or isnotempty(SHA1) or isnotempty(MD5)
+  | extend DeviceHash = coalesce(SHA256, SHA1, MD5)
+  | join kind=inner (MISP_Indicators) on $left.DeviceHash == $right.Hash
+  | project 
+      TimeGenerated, 
+      DeviceName, 
+      DeviceId, 
+      ActionType, 
+      InitiatingProcessAccountName, 
+      InitiatingProcessFileName, 
+      InitiatingProcessFolderPath, 
+      Hash = DeviceHash, 
+      FileName_= FileName,
+      IOC_Description = tostring(DataJson.description),
+      reportedby = tostring(DataJson.reportedby),
+      Tags

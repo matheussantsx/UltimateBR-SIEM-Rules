@@ -1,0 +1,66 @@
+// ============================================================
+// [AWS WAF] Acesso Externo via Servicos Remotos - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Monitora de POST WAF methods. It Alerta quando threshold e exceeded (=>1000), in a time period de one minute, having as a parameter “SourceIP” field, this could determine an anomalous behavior de source IPs that could determine a possible compromise, this could a persistence de remote equipamentos. <comentario removido na anonimizacao>
+//
+// Provider:           Amazon Web Services - AWS WAF
+// Severidade:         Medium
+// MITRE Tactics:      Persistence, InitialAccess
+// MITRE Techniques:   T1133
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  acesso-externo-via-servicos-remotos-geolocalizacao-anomala.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let threshold = 1000;
+let IPException =
+    (_GetWatchlist('<WATCHLIST_IPWHITELIST_CUSTOMIZAR>')
+    | project SearchKey);
+let ExceptionSubnetListIP =
+    toscalar(_GetWatchlist('<WATCHLIST_EXCEPTIONSUBNETS_CUSTOMIZAR>')
+    | summarize make_list(SearchKey));
+AWS_WAF_LOGS_CL
+| where isnotempty(httpRequest_clientIp_s)
+    and not(ipv4_is_private(httpRequest_clientIp_s))
+    and not(ipv4_is_in_any_range(tostring(httpRequest_clientIp_s), ExceptionSubnetListIP))
+    and httpRequest_headers_s has_any ("cld.<DOMINIO_INTERNO>", "<DOMINIO_INTERNO>")
+    and action_s != "BLOCK"
+    and httpRequest_httpMethod_s == "POST"
+    and not(httpRequest_uri_s has "/api/documento/uploadDocument")
+    and httpRequest_clientIp_s !in (IPException)
+| summarize
+    FirstEvent = min(TimeGenerated),
+    LastEvent  = max(TimeGenerated),
+    Action     = makeset(action_s),
+    HTTPMethod = makeset(httpRequest_httpMethod_s),
+    DestinationURI = makeset(httpRequest_uri_s),
+    Environment = any(environment_s),
+    Request     = count()
+    by
+    SourceIP = tostring(httpRequest_clientIp_s),   
+    SourceCountry = httpRequest_country_s,
+    bin(TimeGenerated, 1m)
+| where Request >= threshold
+| join kind=leftouter (
+    KongEvents_CL
+    | project client_ip_s, response_status_d
+    )
+    on $left.SourceIP == $right.client_ip_s
+| project
+    FirstEvent,
+    LastEvent,
+    SourceIP,
+    SourceCountry,
+    Environment,
+    Action,
+    HTTPMethod,
+    DestinationURI,
+    Request,
+    response_status_d
+    | where Environment == "prd"
+    | where response_status_d == "200"

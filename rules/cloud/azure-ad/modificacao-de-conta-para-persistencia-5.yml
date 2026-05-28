@@ -1,0 +1,59 @@
+title: "[Entra ID] Modificacao de Conta para Persistencia"
+id: c84d76b4-b524-4d15-b2c1-a8dbdbb73e60
+status: experimental
+description: |
+  This consulta Procura por applications that have been granted (Delegated or App/Role) permissions to Read Mail (Permissions field has Mail.Read) and subsequently has been consented to. This can help Identifica applications that have been abused to gain access to mailboxes.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  AuditLogs
+  | where Category =~ "ApplicationManagement"
+  | where ActivityDisplayName has_any ("Add delegated permission grant","Add app role assignment to service principal")
+  | where Result =~ "success"
+  | where tostring(InitiatedBy.user.userPrincipalName) has "@" or tostring(InitiatedBy.app.displayName) has "@"
+  | extend props = parse_json(tostring(TargetResources[0].modifiedProperties))
+  | mv-expand props
+  | extend UserAgent = tostring(AdditionalDetails[0].value)
+  | extend InitiatingUser = tostring(parse_json(tostring(InitiatedBy.user)).userPrincipalName)
+  | extend UserIPAddress = tostring(parse_json(tostring(InitiatedBy.user)).ipAddress)
+  | extend DisplayName = tostring(props.displayName)
+  | extend Permissions = tostring(parse_json(tostring(props.newValue)))
+  | where Permissions has_any ("Mail.Read", "Mail.ReadWrite")
+  | extend PermissionsAddedTo = tostring(TargetResources[0].displayName)
+  | extend Type = tostring(TargetResources[0].type)
+  | project-away props
+  | join kind=leftouter(
+    AuditLogs
+    | where ActivityDisplayName has "Consent to application"
+    | extend AppName = tostring(TargetResources[0].displayName)
+    | extend AppId = tostring(TargetResources[0].id)
+    | project AppName, AppId, CorrelationId) on CorrelationId
+  | project-reorder TimeGenerated, OperationName, InitiatingUser, UserIPAddress, UserAgent, PermissionsAddedTo, Permissions, AppName, AppId, CorrelationId
+  | extend timestamp = TimeGenerated, AccountCustomEntity = InitiatingUser, IPCustomEntity = UserIPAddress

@@ -1,0 +1,51 @@
+title: "[AD / Windows] Atividade Suspeita - LDAP"
+id: 4ac9dab3-69f8-4a91-94a1-510167665987
+status: experimental
+description: |
+  Detecta when group policy inheritance e either allowed or blocked. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/12
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.defense_evasion
+  - attack.t1484
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let ExceptionUserList = (_GetWatchlist('<WATCHLIST_EXCEPTIONLISTUSER_U391_CUSTOMIZAR>') | project SearchKey);
+  SecurityEvent
+  | where EventID == 5136  // Filter for event 5136 directly
+  | parse EventData with * '<ObjectDN>' OU '</Data>' *
+  | parse EventData with * '<AttributeLDAPDisplayName>' LDAPAttribute '</Data>' *
+  | parse EventData with * '<AttributeValue>' AttributeValue '</Data>' *
+  | parse EventData with * '<OperationType>' OperationType '</Data>' *
+  | where LDAPAttribute == "gPOptions" and AttributeValue == "1"  // Filter for specific LDAP attribute and value
+  | extend Activity = case(
+      OperationType == "14674" and AttributeValue == "1", "Group Policy Inheritance Blocked",  // 14674 indicates inheritance blocked
+      OperationType == "14675" and AttributeValue == "1", "Group Policy Inheritance Allowed",  // 14675 indicates inheritance allowed
+      "Unknown")  // Handle unexpected cases
+  | where SubjectAccount  !in (ExceptionUserList)
+  | extend Description = "Monitora alterações de OU para bloquear as heranças de GPO"
+  | project TimeGenerated, Actor = SubjectAccount, OU, LDAPAttribute, AttributeValue, OperationType,EventData, Description

@@ -1,0 +1,45 @@
+title: "[Sentinel UEBA] Uso Suspeito de Conta Valida"
+id: 4d840e82-c2dd-491e-a681-7b6ee96be98f
+status: experimental
+description: |
+  This consulta Procura por sign ins by Microsoft Entra ID Connect Sync conta to Azure onde properties about logon anomalous. This consulta uses Microsoft Sentinel UEBA features to Detecta these suspeito properties.A threat actor may tentativas to steal Sync conta credentials and use them to access Azure resources. This alert should reviewed to ensure that log in came was from a legitimate source. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.defense_evasion
+  - attack.t1078
+  - attack.t1556
+logsource:
+  product: azure
+  service: sentinel-ueba
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Sentinel UEBA
+# --------------------------------------------------------------
+kql: |
+  BehaviorAnalytics
+  // User modification is expected from this account so focus on logons
+  | where ActivityType =~ "LogOn"
+  | where UserName startswith "Sync_" and UsersInsights.AccountDisplayName =~ "On-Premises Directory Synchronization Service Account"
+  // Filter out this expected activity
+  | where ActivityInsights.App !~ "Microsoft Azure Active Directory Connect"
+  | where InvestigationPriority > 0
+  | extend Name = split(UserPrincipalName, "@")[0], UPNSuffix = split(UserPrincipalName, "@")[1]

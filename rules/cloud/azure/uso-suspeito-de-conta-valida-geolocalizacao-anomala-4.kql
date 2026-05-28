@@ -1,0 +1,117 @@
+// ============================================================
+// [Azure] Uso Suspeito de Conta Valida - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Unfamiliar logins from outside Brazil in short_period - This rule Monitora quando mais de one login tentativas per minute e successfully performed from an IPs outside Brazil Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1078
+// Recorrencia (run):  4 hora(s)
+// Janela de dados:    4 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-geolocalizacao-anomala-4.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ExceptionSubnetListIP = toscalar(_GetWatchlist('<WATCHLIST_EXCEPTIONSUBNETS_CUSTOMIZAR>')
+    | summarize make_list(SearchKey));
+let UserPermitidos = dynamic(["<USUARIO@DOMINIO>", "<USUARIO@DOMINIO>"]); // Lista de usuários permitidos
+// Enriquecer detalhes do usuário a partir do IdentityLogonEvents
+let EnrichedUserDetails = IdentityLogonEvents
+    | summarize arg_max(TimeGenerated, AccountName, AccountDomain, OSPlatform, DeviceType) by IPAddress, AccountName // Mantém um registro por IP e usuário
+    | project IPAddress, AccountName, AccountDomain, OSPlatform, DeviceType;
+// Buscar logins bem-sucedidos no SigninLogs
+let SigninData = SigninLogs
+    | where ResultType == "0" // Somente logins bem-sucedidos
+    | extend Country = tostring(parse_json(LocationDetails).countryOrRegion)
+    | extend State = tostring(parse_json(LocationDetails).state)
+    | extend City = tostring(parse_json(LocationDetails).city)
+    | where Country != "BR" and isnotempty(Country) // Logins fora do Brasil
+    | where not(ipv4_is_in_any_range(tostring(IPAddress), ExceptionSubnetListIP)) // Excluir IPs da lista de exceção
+    | where not(isnull(IPAddress)) // Garantir que há um IP válido
+    | where UserPrincipalName !in (UserPermitidos) // Excluir usuários permitidos
+    | where not(UserPrincipalName == "<USUARIO@DOMINIO>" and IPAddress in ("95.93.43.32")) // Exclusão específica
+    | extend Result = iff(ResultType == "0", "Success", tostring(Status)) // Normalização do Status
+    | project
+        TimeGenerated,
+        IPAddress,
+        Identity,
+        UserPrincipalName,
+        OperationName,
+        Category,
+        Result,
+        Location,
+        AppDisplayName,
+        tostring(LocationDetails),
+        AuthenticationRequirement,
+        UserAgent,
+        Status,
+        AppId,
+        ClientAppUsed,
+        ConditionalAccessStatus,
+        RiskDetail,
+        RiskLevelDuringSignIn,
+        RiskState,
+        Country,
+        State,
+        City;
+// Fazer o `join` baseado no IP **e** no usuário correto
+SigninData
+| join kind=leftouter (EnrichedUserDetails) on IPAddress, $left.Identity == $right.AccountName // Ajuste do join para vincular usuário correto
+| summarize LoginCount = count()
+    by
+    bin(TimeGenerated, 1m),
+    Identity,
+    UserPrincipalName,
+    AccountDomain,
+    OSPlatform,
+    DeviceType,
+    UserAgent,
+    OperationName,
+    Category,
+    Result,
+    IPAddress,
+    Location,
+    AppDisplayName,
+    tostring(Status),
+    tostring(LocationDetails),
+    AuthenticationRequirement,
+    AppId,
+    ClientAppUsed,
+    ConditionalAccessStatus,
+    RiskDetail,
+    RiskLevelDuringSignIn,
+    RiskState,
+    Country,
+    State,
+    City
+| where LoginCount > 1 // Apenas eventos com mais de um login por minuto no mesmo IP
+| where AppDisplayName != "Genesys_Cloud" and State != "Virginia"
+| where UserPrincipalName !contains "<TOKEN_CLIENTE>.com"
+| project
+    TimeGenerated,
+    Identity,
+    UserPrincipalName,
+    AccountDomain,
+    OSPlatform,
+    DeviceType,
+    UserAgent,
+    AppDisplayName,
+    Status,
+    LoginCount,
+    IPAddress,
+    OperationName,
+    AuthenticationRequirement,
+    AppId,
+    ClientAppUsed,
+    ConditionalAccessStatus,
+    RiskDetail,
+    RiskLevelDuringSignIn,
+    RiskState,
+    Country,
+    State,
+    City

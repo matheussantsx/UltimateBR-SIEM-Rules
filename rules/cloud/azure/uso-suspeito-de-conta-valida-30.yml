@@ -1,0 +1,69 @@
+title: "[Azure] Uso Suspeito de Conta Valida"
+id: af430262-4ec8-4b73-89f7-25cd01cc77c8
+status: experimental
+description: |
+  Este caso de uso monitora todas as alterações realizadas nas políticas de Acesso Condicional dentro do Entra ID. Ele identifica modificações como criação, edição ou exclusão de regras e gera um alerta caso a ação tenha sido executada por um usuário não autorizado. Isso garante maior visibilidade sobre mudanças críticas nas políticas de acesso, ajudando a prevenir configurações indevidas ou mal-intencionadas. <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1078
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let DeviceInfo = 
+      IdentityLogonEvents
+      | where TimeGenerated >= ago(7d)
+      | where DeviceName != ""
+      | summarize userVistoEm = make_set(DeviceName, 5) by AccountUpn;
+  AuditLogs
+  | where Category == "Policy"
+  | where OperationName in ("Add conditional access policy", "Update conditional access policy", "Delete conditional access policy")
+  | where LoggedByService == "Conditional Access"
+  | extend PoliticaAlterada = tostring(TargetResources[0].displayName),
+           AlteradoPor = tostring(InitiatedBy.user.userPrincipalName),
+           IPAddress = tostring(InitiatedBy.user.ipAddress)
+  | where AlteradoPor !in ("<USUARIO@DOMINIO>",
+                           "<USUARIO@DOMINIO>", 
+                           "<USUARIO@DOMINIO>")
+  | mv-expand TargetResources  
+  | extend modifiedProperties = TargetResources.modifiedProperties
+  | mv-expand modifiedProperties  
+  | extend PropertyName = tostring(modifiedProperties.displayName),
+           OldValue = tostring(modifiedProperties.oldValue),
+           NewValue = tostring(modifiedProperties.newValue)
+  | lookup kind=leftouter DeviceInfo on $left.AlteradoPor == $right.AccountUpn
+  | extend Description = "Monitora alterações realizadas nas políticas de Acesso Condicional dentro do Entra ID. "
+  | project
+      TimeGenerated,
+      PoliticaAlterada,
+      AlteradoPor,
+      IPAddress,
+      AADOperationType,
+      PropertyName,
+      OldValue,
+      NewValue,
+      userVistoEm,
+      Description

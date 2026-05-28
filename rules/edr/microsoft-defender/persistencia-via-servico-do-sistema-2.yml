@@ -1,0 +1,55 @@
+title: "[Defender Endpoint] Persistencia via Servico do Sistema"
+id: 8853147c-b760-44d5-8401-272453d64527
+status: experimental
+description: |
+  This consulta Monitora activities related to creation, modification or deletion de Launch Agents. Adversaries can use agent configuration files to gain persistence and execute malicioso commands automatically when starting a user session. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/05
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1543
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de criação ou modificação de Launch Agents
+  DeviceFileEvents
+  | where FolderPath contains "/Library/LaunchAgents" or FolderPath contains "~/Library/LaunchAgents"
+  | where ActionType in ("FileCreated", "FileModified", "FileDeleted")
+  | extend IsSuspiciousAgent = FileName !endswith ".plist" or InitiatingProcessFileName !in ("launchctl", "launchd")
+  | project
+      TimeGenerated,
+      DeviceName,
+      MachineGroup,
+      FileName,
+      FolderPath,
+      ActionType,
+      InitiatingProcessFileName,
+      InitiatingProcessCommandLine,
+      InitiatingProcessAccountName,
+      IsSuspiciousAgent
+  | order by TimeGenerated desc
+  //exceções 
+  | where FileName <> "com.microsoft.teams2.agent" //teams
+  | where FileName <> "com.microsoft.teams2.respawn" //teams

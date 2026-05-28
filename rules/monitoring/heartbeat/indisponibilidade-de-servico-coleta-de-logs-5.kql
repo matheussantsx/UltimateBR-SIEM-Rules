@@ -3,134 +3,27 @@
 // ============================================================
 //
 // Descricao:
-// Monitora equipamentos categorizados como Medium Severity: Applies to those plataformas that must enviando logs constantemente, tempo maximo for an alert to gerado e 5 hours. <comentario removido na anonimizacao>
+// Monitora Log Collectors (Log Forwarders) categorizados como High Severity: Applies to those plataformas that must enviando logs constantemente, tempo maximo for an alert to gerado e 50 minutes. Disabling reason: <TICKET_ID> <comentario removido na anonimizacao>
 //
 // Provider:           Microsoft - Sentinel Heartbeat
-// Severidade:         Medium
+// Severidade:         High
 // MITRE Tactics:      Impact
 // MITRE Techniques:   T1489
-// Recorrencia (run):  5 hora(s)
-// Janela de dados:    14 dia(s)
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    2 dia(s)
 // Sigma equivalente:  indisponibilidade-de-servico-coleta-de-logs-5.yml
 //
 // Observacao: query anonimizada - revise nomes de watchlists, dominios
 // internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
 // ============================================================
 
+let DescriptionLogCollector = dynamic("The Log Collector (Log Forwarder) has not sent logs to Sentinel");
 let ConsultedTime = ago(30d);
-
-let ListFirewallPaloAlto = datatable (Computer: string) [
-    "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>",
-    // <comentario removido na anonimizacao>
-    "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>",
-    // <comentario removido na anonimizacao>
-];
-
-//let ListFirewallFortigate = datatable (Computer: string) ["<HOSTNAME_INTERNO>"];
-
-let ListEmailSecurityVirtual = datatable(Computer: string) [
-    "esa1.<HOSTNAME_ESA>", "esa2.<HOSTNAME_ESA>"
-];
-
-// Palo Alto Firewall
-let queryPaloAlto = CommonSecurityLog
-    | where TimeGenerated >= ConsultedTime
-    | where Computer in (ListFirewallPaloAlto)
-    | summarize
-        Ultima_Conexion = max(TimeGenerated),
-        HoursWithoutLogs = datetime_diff("hour", now(), max(TimeGenerated)),
-        NumberOfLastLogsReceived = count()
-        by Computer
-    | where HoursWithoutLogs >= 5
-    | extend Description = "The Firewall PaloAlto has not sent logs to Sentinel";
-
-// Cisco Email Security Virtual Appliance
-let queryESV = CommonSecurityLog
-    | where TimeGenerated >= ConsultedTime
-    | where DeviceVendor == "Cisco" and DeviceProduct == "C100V Email Security Virtual Appliance"
-    | where Computer in (ListEmailSecurityVirtual)
-    | summarize
-        Ultima_Conexion = max(TimeGenerated),
-        HoursWithoutLogs = datetime_diff("hour", now(), max(TimeGenerated)),
-        NumberOfLastLogsReceived = count()
-        by Computer
-    | where HoursWithoutLogs >= 5
-    | extend Description = "The Email Security Virtual Cisco appliance has not sent logs to Sentinel";
-
-// Fortinet Fortigate Firewall
-
-//let queryFortigate = CommonSecurityLog
-//    | where TimeGenerated >= ConsultedTime
-//    | where DeviceVendor == "Fortinet" and DeviceProduct == "Fortigate"
-//    | where Computer in (ListFirewallFortigate)
-//    | summarize
-//        Ultima_Conexion = max(TimeGenerated),
-//        HoursWithoutLogs = datetime_diff("hour", now(), max(TimeGenerated)),
-//        NumberOfLastLogsReceived = count()
-//        by Computer
-//    | where HoursWithoutLogs >= 5
-//    | extend Description = "The Firewall Fortinet Fortigate appliance has not sent logs to Sentinel";
-
-// Forcepoint CSG appliance
-let queryForcepoint = CommonSecurityLog
-    | where TimeGenerated >= ConsultedTime
-    | where DeviceVendor == "Forcepoint CSG"
-    | where Computer == "<HOSTNAME_INTERNO>.<DOMINIO_INTERNO>"
-    | extend Computer = DeviceVendor
-    | summarize
-        Ultima_Conexion = max(TimeGenerated),
-        HoursWithoutLogs = datetime_diff("hour", now(), max(TimeGenerated)),
-        NumberOfLastLogsReceived = count()
-        by Computer
-    | where HoursWithoutLogs >= 5
-    | extend Description = "The Forcepoint CSG appliance has not sent logs to Sentinel";
-
-    // CrowdStrike
-let queryCrowdstrike = CommonSecurityLog
-    | where TimeGenerated >= ConsultedTime
-    | where DeviceVendor == "CrowdStrike"
-    | extend Computer = DeviceVendor
-    | summarize
-        Ultima_Conexion = max(TimeGenerated),
-        HoursWithoutLogs = datetime_diff("hour", now(), max(TimeGenerated)),
-        NumberOfLastLogsReceived = count()
-        by Computer
-    | where HoursWithoutLogs >= 5
-    | extend Description = "The CrowdStrike has not sent logs to Sentinel";
-
-<HOSTNAME_INTERNO>
-    (queryPaloAlto 
-    | project
-        Device = Computer,
-        Ultima_Conexion,
-        HoursWithoutLogs,
-        NumberOfLastLogsReceived,
-        Description),
-    (queryESV 
-    | project
-        Device = Computer,
-        Ultima_Conexion,
-        HoursWithoutLogs,
-        NumberOfLastLogsReceived,
-        Description),
-    //   (queryFortigate
-    //   | project
-    //       Device = Computer,
-    //       Ultima_Conexion,
-    //       HoursWithoutLogs,
-    //       NumberOfLastLogsReceived,
-    //       Description),
-    (queryForcepoint 
-    | project
-        Device = Computer,
-        Ultima_Conexion,
-        HoursWithoutLogs,
-        NumberOfLastLogsReceived,
-        Description),
-    (queryCrowdstrike 
-    | project
-        Device = Computer,
-        Ultima_Conexion,
-        HoursWithoutLogs,
-        NumberOfLastLogsReceived,
-        Description)
+let ListLogCollector = datatable (Computer:string) 
+["l202-001"];
+Heartbeat
+| where TimeGenerated > ConsultedTime
+| where Computer in (ListLogCollector)
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
+| where MinutesWithoutLogs >= 50
+| extend DescriptionLogCollector

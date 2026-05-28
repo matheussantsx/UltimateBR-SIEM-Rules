@@ -1,0 +1,47 @@
+title: "[Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload) - Rundll32"
+id: cbaeb3e1-bec6-4c36-9a39-b106b2122f83
+status: experimental
+description: |
+  Dark Side RansomWare Identifica Identifica when DarlSide Ransomware e executed on device. Revision update: <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1204
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // DarkSide Ransomware Detection
+  // This rule aims to identify DarkSide ransomware activities. 
+  // The scan identifies when DarkSide ransomware is executed on the device, 
+  // encrypting files and spreading ransom notes across folders.
+  
+  DeviceProcessEvents
+  | where FileName =~ "rundll32.exe"
+  | where ProcessCommandLine matches regex @".dll,#(?:1|3)\s+worker[0-9]+\s+job[0-9]+-[0-9]{4,}"
+  | extend SuspiciousCommand = iff(ProcessCommandLine has_any ("#1", "#3", "worker", "job"), true, false)
+  | where SuspiciousCommand == true
+  | project Timestamp, DeviceName, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessAccountName, AccountDomain, AccountSid
+  | sort by Timestamp desc

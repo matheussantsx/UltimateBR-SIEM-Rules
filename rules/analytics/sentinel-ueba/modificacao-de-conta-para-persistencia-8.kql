@@ -1,0 +1,71 @@
+// ============================================================
+// [Sentinel UEBA] Modificacao de Conta para Persistencia
+// ============================================================
+//
+// Descricao:
+// Monitora and generates alerts when an EmployeeID e modified for an existentes user, comparing current EmployeeID with previously recorded values Revision update: <TICKET_ID> <TICKET_ID> <TICKET_ID> On link below you can find playbook related to this use-case: <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Sentinel UEBA
+// Severidade:         Medium
+// MITRE Tactics:      Persistence, DefenseEvasion, Discovery
+// MITRE Techniques:   T1098, T1562, T1087
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-8.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let AdminWhiteList = (_GetWatchlist('<WATCHLIST_ADMIN_EMPLOYEEID_CUSTOMIZAR>') 
+    | project SearchKey);
+// Define the time window for historical data comparison
+let timeWindow = 1d;  // Adjust as needed
+// Step 1: Fetch recent EmployeeID modifications from the AuditLogs table
+let EmployeeIDChanges = AuditLogs
+| where TimeGenerated >= ago(timeWindow)
+| where OperationName == "Update user"  // Adjust based on the operation name in your logs
+| where TargetResources has "EmployeeId"  // Filter for changes involving the EmployeeId attribute
+| extend ModifiedProperties = parse_json(TargetResources[0].modifiedProperties)
+| mv-expand ModifiedProperties
+| where ModifiedProperties.displayName == "EmployeeId"  // Ensure we are looking at EmployeeId changes only
+| extend Description = "Monitora e gera alertas quando um ID de funcionário é modificado para um usuário existente, comparando o ID de funcionário atual com os valores registrados anteriormente."
+| project
+    TimeGenerated,
+    ChangedBy = tostring(InitiatedBy.user.userPrincipalName),  // Actor from AuditLogs
+    UserPrincipalName = tostring(TargetResources[0].userPrincipalName),
+    RawPreviousEmployeeID = tostring(ModifiedProperties.oldValue),
+    RawNewEmployeeID = tostring(ModifiedProperties.newValue);
+// Clean up PreviousEmployeeID and NewEmployeeID by removing [] and ""
+let CleanedEmployeeIDChanges = EmployeeIDChanges
+| extend 
+    PreviousEmployeeID = extract(@"[^""\[\]]+", 0, RawPreviousEmployeeID),
+    NewEmployeeID = extract(@"[^""\[\]]+", 0, RawNewEmployeeID)
+| where PreviousEmployeeID != NewEmployeeID  // Only keep records where EmployeeID actually changed
+| where isnotempty(PreviousEmployeeID);
+// Step 2: Correlate with SecurityEvent to confirm the actor using SubjectUserName
+CleanedEmployeeIDChanges
+| join kind=inner (
+    SecurityEvent
+    | where TimeGenerated >= ago(timeWindow)
+    | where EventID == 5136  // Event ID for "A directory service object was modified"
+    | where EventData contains "<Data Name=\"AttributeLDAPDisplayName\">employeeID</Data>" and EventData has "%%14674" // Filter for EmployeeID changes
+    | where SubjectUserName !in~ (AdminWhiteList)
+    | extend ParsedData = parse_xml(EventData)
+    | extend EmployeeID = parse_json(tostring(parse_json(tostring(ParsedData.EventData)).Data))[13].["#text"]
+    | project TimeGenerated, Actor = SubjectUserName, TargetUserName,Account,tostring(EmployeeID)
+) on $left.NewEmployeeID == $right.EmployeeID
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), ChangeCount = count()
+    by ChangedBy = Actor, UserPrincipalName, PreviousEmployeeID, NewEmployeeID
+| extend Description = "Monitora e gera alertas quando um ID de funcionário é modificado para um usuário existente, comparando o ID de funcionário atual com os valores registrados anteriormente."
+| project 
+    StartTime,
+    EndTime,
+    ChangedBy,
+    UserPrincipalName,
+    PreviousEmployeeID,
+    NewEmployeeID,
+    ChangeCount,
+    Description
+| project-away ChangeCount
+| order by EndTime desc

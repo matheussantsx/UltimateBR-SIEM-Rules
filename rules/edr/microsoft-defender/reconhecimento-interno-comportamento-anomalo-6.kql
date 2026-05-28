@@ -1,0 +1,63 @@
+// ============================================================
+// [Defender Endpoint] Reconhecimento Interno - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// This consulta Detecta suspeito executions de common network discovery commands (ipconfig.exe, netstat, route, arp) with specific arguments (/all, -a, -r, /displaydns). These commands often used by adversaries to gather information about network configuration de a compromised system. consulta also highlights short-lived processes (under 30 seconds), que may indicate automated reconnaissance or script-based execution. Disabled in <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Discovery
+// MITRE Techniques:   T1016
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  reconhecimento-interno-comportamento-anomalo-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let exception_processes = dynamic(["rtkauduservice64.exe", "powermgrinst.exe", "qualysagent.exe", "microsoftdependencyagent.exe", "taniumexecwrapper.exe", "taniumclient.exe", "gc_worker.exe"]);
+let exception_files_in_cli = dynamic(["ack.ps1"]);
+
+let ProcessCreationEvents = SecurityEvent
+| where EventID == 4688
+| where NewProcessName has_any ("ipconfig.exe", "ifconfig", "netstat.exe", "route.exe", "arp.exe")
+| where CommandLine has_any ("/all", "-a", "-r", "/displaydns", "-an", "-ano", "-p", "-n")
+| extend ParentProcessNameOnly = tolower(extract(@'([^\\]+)$', 1, ParentProcessName))
+| extend NewProcessNameOnly = tolower(extract(@'([^\\]+)$', 1, NewProcessName))
+| where ParentProcessNameOnly !in (exception_processes)
+    and NewProcessNameOnly !in (exception_processes)
+    and not(CommandLine has_any (exception_files_in_cli));
+
+let ProcessTerminationEvents = SecurityEvent
+| where EventID == 4689
+| project TerminationTime = TimeGenerated, TerminatedProcessId = ProcessId;
+
+let ShortLivedProcesses = ProcessCreationEvents
+| join kind=inner (
+    ProcessTerminationEvents
+) on $left.NewProcessId == $right.TerminatedProcessId
+| extend ProcessDurationSeconds = datetime_diff('second', TimeGenerated, TerminationTime)
+| where ProcessDurationSeconds < 30;
+
+let RelatedUsersPerDevice = DeviceProcessEvents
+| where isnotempty(AccountName)
+| summarize LastInteraction = max(TimeGenerated) by AccountName, DeviceName
+| summarize RelatedUsers = make_list(pack(AccountName, format_datetime(LastInteraction, 'yyyy-MM-dd HH:mm:ss')), 100) by DeviceName;
+
+ShortLivedProcesses
+| join kind=leftouter (
+    RelatedUsersPerDevice
+) on $left.Computer == $right.DeviceName
+| project
+    TimeGenerated,
+    Computer,
+    Account,
+    ParentProcessName,
+    NewProcessName,
+    CommandLine,
+    ProcessDurationSeconds,
+    RelatedUsers
+| order by TimeGenerated desc
+| limit 100

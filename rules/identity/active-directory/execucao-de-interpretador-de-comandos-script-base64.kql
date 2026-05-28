@@ -1,0 +1,24 @@
+// ============================================================
+// [AD / Windows] Execucao de Interpretador de Comandos / Script - Base64
+// ============================================================
+//
+// Descricao:
+// This Detecta Identifica instances de a base64 encoded PE file header seen in process command line parameter. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         High
+// MITRE Tactics:      Execution, DefenseEvasion
+// MITRE Techniques:   T1059, T1027, T1140
+// Recorrencia (run):  5 minuto(s)
+// Janela de dados:    5 minuto(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script-base64.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+ | where EventID == 4688
+ | where isnotempty(CommandLine)
+ | where CommandLine contains "TVqQAAMAAAAEAAA"
+ | extend HostName = tostring(split(Computer, '.', 0)[0]), DnsDomain = tostring(strcat_array(array_slice(split(Computer, '.'), 1, -1), '.'))

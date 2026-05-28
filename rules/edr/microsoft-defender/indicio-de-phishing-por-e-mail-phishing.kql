@@ -1,0 +1,94 @@
+// ============================================================
+// [Defender Endpoint] Indicio de Phishing por E-mail - Phishing
+// ============================================================
+//
+// Descricao:
+// Detecta conexoes para domains flagged as potentially associados com credential phishing tentativas. Credential phishing attacks often aim to deceive usuarios into providing sensitive information, como usernames and passwords, by mimicking legitimate websites or services. This rule focuses on identifying unusual or high-risk domain connections that may indicate tal malicioso activity. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, CredentialAccess, CommandAndControl
+// MITRE Techniques:   T1566, T1187, T1437
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  indicio-de-phishing-por-e-mail-phishing.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where AlertName == "Connection to a suspicious domain related to credential phishing"
+// Parse Entities for additional context, if available
+| extend Entities = parse_json(Entities)
+| mv-expand Entities
+// Extract fields from Entities if they exist
+| extend
+    Domain = tostring(Entities["DnsDomain"]),
+    LastExternalIPAddress = tostring(Entities["LastExternalIpAddress"]),
+    LastIPAddress = tostring(Entities["LastIpAddress"]),
+    User = tostring(Entities["DisplayName"]),
+    DeviceName = tostring(Entities["HostName"]),
+    AvStatus = tostring(Entities["AvStatus"]),
+    UrlAccessed = tostring(Entities["Url"]),
+    FileName = iif(isnotempty(Entities["ImageFile"]), parse_json(tostring(Entities.ImageFile)).Name, ""),
+    LastSeen =  tostring(Entities.LastSeen),
+    LoggedOnUsers = parse_json(tostring(Entities.LoggedOnUsers)),
+    MdatpDeviceId = Entities.MdatpDeviceId,
+    RiskScore = Entities.RiskScore,
+    AccountName = tostring(Entities.UserPrincipalName)
+| where Status == "New"
+// Summarize all entities related to each alert instance, filtering out empty strings
+| summarize
+    Domains = array_strcat(make_list_if(Domain, Domain != ""), "; "), 
+    LastExternalIPAddresses = array_strcat(make_list_if(LastExternalIPAddress, LastExternalIPAddress != ""), "; "), 
+    LastIPAddresses = array_strcat(make_list_if(LastIPAddress, LastIPAddress != ""), "; "), 
+    Users = array_strcat(make_list_if(User, User != ""), "; "), 
+    DeviceNames = array_strcat(make_list_if(DeviceName, DeviceName != ""), "; "), 
+    UrlsAccessed = array_strcat(make_list_if(UrlAccessed, UrlAccessed != ""), "; "),
+    AvStatuses = array_strcat(make_list_if(AvStatus, AvStatus != ""), "; "),
+    FileNames = array_strcat(make_list_if(FileName, FileName != ""), "; "),
+    LastSeen =  array_strcat(make_list_if(LastSeen, LastSeen != ""), "; "),
+    LoggedOnUsers = array_strcat(make_list_if(LastSeen, LastSeen != ""), "; "),
+    MdatpDeviceIds = array_strcat(make_list_if(MdatpDeviceId, MdatpDeviceId != ""), "; "),
+    RiskScore = array_strcat(make_list_if(RiskScore, RiskScore != ""), "; "),
+    AccountNames = array_strcat(make_list_if(AccountName, AccountName != ""), "; ")
+    by
+    TimeGenerated,
+    AlertName,
+    Description,
+    Protocol = tostring(parse_json(ExtendedProperties)["Protocol"]), 
+    RiskLevel = tostring(parse_json(ExtendedProperties)["RiskLevel"]), 
+    SourceSystem = tostring(parse_json(ExtendedProperties)["SourceSystem"]), 
+    ThreatCategory = tostring(parse_json(ExtendedProperties)["ThreatCategory"]), 
+    ProviderName,
+    AlertType,
+    AlertLink
+// Project the consolidated fields into a single log entry per alert
+| project
+    TimeGenerated, 
+    AlertName, 
+    Description, 
+    Domains, 
+    LastIPAddresses, 
+    LastExternalIPAddresses, 
+    Users, 
+    DeviceNames, 
+    UrlsAccessed, 
+    AvStatuses, 
+    Protocol, 
+    RiskLevel, 
+    SourceSystem, 
+    ThreatCategory, 
+    ProviderName, 
+    AlertType,
+    LastSeen,
+    MdatpDeviceIds,
+    RiskScore,
+    AccountNames,
+    LoggedOnUsers,
+    FileNames,
+    AlertLink
+| order by TimeGenerated desc
+| where LastExternalIPAddresses !contains "177.11.240.132" //<TICKET_ID>
+| where LastIPAddresses !contains "177.11.240.132"

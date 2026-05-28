@@ -1,0 +1,87 @@
+title: "[Microsoft 365] Comunicacao C2 via Protocolo de Aplicacao"
+id: ad9e6e2e-75c3-401f-984e-7e99fb7ef6da
+status: experimental
+description: |
+  Malware authors sometimes hardcode user agent string values when writing network comunicacao component de their malware. Malformed user agents can an indication de tal malware.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.command_and_control
+  - attack.execution
+  - attack.t1189
+  - attack.t1071
+  - attack.t1203
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  (union isfuzzy=true
+  (OfficeActivity | where UserAgent != ""),
+  (OfficeActivity
+  | where RecordType in ("AzureActiveDirectory", "AzureActiveDirectoryStsLogon")
+  | extend OperationName = Operation
+  | parse ExtendedProperties with * 'User-Agent\\":\\"' UserAgent2 '\\' *
+  | parse ExtendedProperties with * 'UserAgent",      "Value": "' UserAgent1 '"' *
+  | where isnotempty(UserAgent1) or isnotempty(UserAgent2)
+  | extend UserAgent = iff( RecordType == 'AzureActiveDirectoryStsLogon', UserAgent1, UserAgent2)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by UserAgent, SourceIP = ClientIP, Account = UserId, Type, RecordType, Operation
+  ),
+  (AzureDiagnostics
+  | where ResourceType =~ "APPLICATIONGATEWAYS" 
+  | where OperationName =~ "ApplicationGatewayAccess" 
+  | extend ClientIP = columnifexists("clientIP_s", "None"), UserAgent = columnifexists("userAgent_s", "None")
+  | where UserAgent != '-'
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by UserAgent, SourceIP = ClientIP,  requestUri_s, httpMethod_s, host_s, requestQuery_s, Type
+  ),
+  (
+  W3CIISLog
+  | where isnotempty(csUserAgent)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by UserAgent = csUserAgent, SourceIP = cIP, Account = csUserName, Type, sSiteName, csMethod, csUriStem
+  ),
+  (
+  AWSCloudTrail
+  | where isnotempty(UserAgent)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by UserAgent, SourceIP = SourceIpAddress, Account = UserIdentityUserName, Type, EventSource, EventName
+  ),
+  (SigninLogs
+  | where isnotempty(UserAgent)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by UserAgent, SourceIP = IPAddress, Account = UserPrincipalName, Type, OperationName, tostring(LocationDetails), tostring(DeviceDetail), AppDisplayName, ClientAppUsed
+  ),
+  (AADNonInteractiveUserSignInLogs 
+  | where isnotempty(UserAgent)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by UserAgent, SourceIP = IPAddress, Account = UserPrincipalName, Type, OperationName, tostring(LocationDetails), tostring(DeviceDetail), AppDisplayName, ClientAppUsed
+  )
+  )
+  // Likely artefact of hardcoding
+  | where UserAgent startswith "User" or UserAgent startswith '\"'
+  // Incorrect casing
+  or (UserAgent startswith "Mozilla" and not(UserAgent containscs "Mozilla"))
+  // Incorrect casing
+  or UserAgent containscs  "(Compatible;"
+  // Missing MSIE version
+  or UserAgent matches regex @"MSIE\s?;"
+  // Incorrect spacing around MSIE version
+  or UserAgent matches regex  @"MSIE(?:\d|.{1,5}?\d\s;)"
+  | extend timestamp = StartTime, IPCustomEntity = SourceIP, AccountCustomEntity = Account

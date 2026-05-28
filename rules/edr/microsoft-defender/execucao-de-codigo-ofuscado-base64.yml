@@ -1,0 +1,46 @@
+title: "[Defender Endpoint] Execucao de Codigo Ofuscado - Base64"
+id: 91f4d19a-887f-4a34-9f07-0639a5c1b08d
+status: experimental
+description: |
+  Encoding malicioso software e a technique used to obfuscate files from Detecta. first CommandLine component e looking for Python decoding base64. second CommandLine component e looking for Bash/sh command line base64 decoding. third one e looking for Ruby decoding base64. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.execution
+  - attack.t1027
+  - attack.t1140
+  - attack.t1059
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint (Sysmon-equivalent)
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where TimeGenerated >= ago(5m)
+  | where EventID==4688
+  | where isnotempty(CommandLine)
+  | project TimeGenerated, Computer, Account = SubjectUserName, AccountDomain = SubjectDomainName, FileName = Process, CommandLine, ParentProcessName
+  | where CommandLine contains ".decode('base64')"
+          or CommandLine contains "base64 --decode"
+          or CommandLine contains ".decode64("

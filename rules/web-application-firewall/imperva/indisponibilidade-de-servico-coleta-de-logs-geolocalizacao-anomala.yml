@@ -1,0 +1,66 @@
+title: "[Imperva WAF] Indisponibilidade de Servico / Coleta de Logs - Geolocalizacao Anomala"
+id: a816d593-364c-405e-a297-16adc72b77c8
+status: experimental
+description: |
+  Service impact alert in WAF imperva Alerts when Http Status Code de Page presents mais de 1200 different conexoes para code 200 (bem-sucedido connections) in a period de one minute. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/08/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1489
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  // Obter os ranges da watchlist de IPs conhecidos/confiáveis
+  let AllowedRanges = _GetWatchlist('<WATCHLIST_UNIQUEWATCHLISTWAF_CUSTOMIZAR>')
+  | project IPRange = column_ifexists("SearchKey", column_ifexists("IPRange", ""))
+  | where isnotempty(IPRange);
+  // Coletando todos os IPs de origem que não estão nos ranges permitidos
+  let FilteredIPs = ImpervaWAFCloud
+  | where HttpStatusCode != "200"
+  | distinct SrcIpAddr
+  | extend IsInAllowedRange = false
+  | join kind=leftouter (
+      AllowedRanges 
+      | extend dummy = 1
+      | join kind=inner (
+          ImpervaWAFCloud
+          | where HttpStatusCode != "200"
+          | distinct SrcIpAddr
+          | extend dummy = 1
+      ) on dummy
+      | project SrcIpAddr, IPRange, IsMatch = ipv4_is_match(SrcIpAddr, IPRange)
+      | summarize IsAllowed = max(IsMatch) by SrcIpAddr
+      | where IsAllowed == true
+  ) on SrcIpAddr
+  | where isempty(IsAllowed)
+  | project SrcIpAddr;
+  // Query principal excluindo IPs permitidos
+  ImpervaWAFCloud
+  | where HttpStatusCode != "200"
+  | join kind=inner (FilteredIPs) on SrcIpAddr
+  | summarize make_set(SrcIpAddr), ['Number of unanswered events per minute in Imperva WAF'] = count() by HttpStatusCode, PoPName, DstDomainHostname, HttpRequestMethod, EventProduct, DstIpAddr, DvcAction, Country, AttackName, Referrer, bin(TimeGenerated, 1m)
+  | project Counts_IPs=array_length(set_SrcIpAddr), TimeGenerated, HttpStatusCode, DstDomainHostname, Referrer, EventProduct, DvcAction, Country, AttackName, set_SrcIpAddr, ['Number of unanswered events per minute in Imperva WAF'] 
+  | where Counts_IPs > 20 and ['Number of unanswered events per minute in Imperva WAF'] > 1200

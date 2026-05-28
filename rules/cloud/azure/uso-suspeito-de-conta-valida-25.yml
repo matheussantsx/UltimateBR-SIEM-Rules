@@ -1,0 +1,142 @@
+title: "[Azure] Uso Suspeito de Conta Valida"
+id: a0d27d0d-18c0-432d-9ee9-6e4900201b2b
+status: experimental
+description: |
+  Detecta when Unfamiliar sign-in properties alert and an Atypical travel alert about same user within a +10m or -10m window. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/01/23
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.defense_evasion
+  - attack.t1078
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  // We can use this configuration TimeDeltaInMinutes if you want to chnage the time window that we try to match the alerts
+  let TimeDeltaInMinutes = 10;
+  let Alert_UnfamiliarSignInProps = 
+      SecurityAlert
+      | where TimeGenerated > ago(1d)
+      | where ProductName =~ "Azure Active Directory Identity Protection"
+      | where AlertName =~ "Unfamiliar sign-in properties"
+      | mv-expand Entity = todynamic(Entities)
+      | where Entity.Type =~ "account"
+      | extend AadTenantId = tostring(Entity.AadTenantId)
+      | extend AadUserId = tostring(Entity.AadUserId)
+      | join kind=inner (
+          IdentityInfo
+          | distinct AccountTenantId, AccountObjectId, AccountUPN, AccountDisplayName
+          | extend UserName = AccountDisplayName
+          | extend UserAccount = AccountUPN
+          | where isnotempty(AccountDisplayName) and isnotempty(UserAccount)
+          | project AccountTenantId, AccountObjectId, UserAccount, UserName
+          )
+          on
+          $left.AadTenantId == $right.AccountTenantId,
+          $left.AadUserId == $right.AccountObjectId
+      | extend CompromisedEntity = iff(CompromisedEntity == "N/A" or isempty(CompromisedEntity), UserAccount, CompromisedEntity)
+      | extend Alert_UnfamiliarSignInProps_Time = TimeGenerated
+      | extend Alert_UnfamiliarSignInProps_Name = AlertName
+      | extend Alert_UnfamiliarSignInProps_Severity = AlertSeverity
+      | project
+          AadTenantId,
+          AadUserId,
+          AccountTenantId,
+          AccountObjectId,
+          Alert_UnfamiliarSignInProps_Name,
+          Alert_UnfamiliarSignInProps_Severity,
+          Alert_UnfamiliarSignInProps_Time,
+          UserAccount,
+          UserName
+  ;
+  let Alert_AtypicalTravels = 
+      SecurityAlert
+      | where TimeGenerated > ago(1d)
+      | where ProductName =~ "Azure Active Directory Identity Protection"
+      | where AlertName =~ "Atypical travel"
+      | mv-expand Entity = todynamic(Entities)
+      | where Entity.Type =~ "account"
+      | extend AadTenantId = tostring(Entity.AadTenantId)
+      | extend AadUserId = tostring(Entity.AadUserId)
+      | join kind=inner (
+          IdentityInfo
+          | distinct AccountTenantId, AccountObjectId, AccountUPN, AccountDisplayName
+          | extend UserName = AccountDisplayName
+          | extend UserAccount = AccountUPN
+          | where isnotempty(AccountDisplayName) and isnotempty(UserAccount)
+          | project AccountTenantId, AccountObjectId, UserAccount, UserName
+          )
+          on
+          $left.AadTenantId == $right.AccountTenantId,
+          $left.AadUserId == $right.AccountObjectId
+      | extend CompromisedEntity = iff(CompromisedEntity == "N/A" or isempty(CompromisedEntity), UserAccount, CompromisedEntity)
+      | extend Alert_AtypicalTravels_Time = TimeGenerated
+      | extend Alert_AtypicalTravels_Name = AlertName
+      | extend Alert_AtypicalTravels_Severity = AlertSeverity
+      | extend ExtendedProperties_json= parse_json(ExtendedProperties)
+      | extend CurrentLocation = tostring(ExtendedProperties_json.["Current Location"])
+      | extend PreviousLocation = tostring(ExtendedProperties_json.["Previous Location"])
+      | extend CurrentIPAddress = tostring(ExtendedProperties_json.["Current IP Address"])
+      | extend PreviousIPAddress = tostring(ExtendedProperties_json.["Previous IP Address"])
+      | project
+          AadTenantId,
+          AadUserId,
+          AccountTenantId,
+          AccountObjectId,
+          Alert_AtypicalTravels_Name,
+          Alert_AtypicalTravels_Severity,
+          Alert_AtypicalTravels_Time,
+          CurrentIPAddress,
+          PreviousIPAddress,
+          CurrentLocation,
+          PreviousLocation,
+          UserAccount,
+          UserName,
+          CompromisedEntity
+  ;
+  Alert_UnfamiliarSignInProps
+  | join kind=inner Alert_AtypicalTravels on UserAccount
+  | where abs(datetime_diff('minute', Alert_UnfamiliarSignInProps_Time, Alert_AtypicalTravels_Time)) <= TimeDeltaInMinutes
+  | extend TimeDelta = Alert_UnfamiliarSignInProps_Time - Alert_AtypicalTravels_Time
+  | project
+      UserAccount,
+      Alert_UnfamiliarSignInProps_Name,
+      Alert_UnfamiliarSignInProps_Severity,
+      Alert_UnfamiliarSignInProps_Time,
+      Alert_AtypicalTravels_Name,
+      Alert_AtypicalTravels_Severity,
+      Alert_AtypicalTravels_Time,
+      TimeDelta,
+      CurrentLocation,
+      PreviousLocation,
+      CurrentIPAddress,
+      PreviousIPAddress,
+      UserName
+  | extend
+      UserEmailName = split(UserAccount, '@')[0],
+      UPNSuffix = split(UserAccount, '@')[1]
+  //exceções solicitação 
+  | where PreviousIPAddress <> "200.182.205.30"//<TICKET_ID>
+  | where PreviousIPAddress <> "177.11.240.132"//<TICKET_ID>

@@ -1,0 +1,25 @@
+// ============================================================
+// [Defender Endpoint] Tentativa de Apagar Indicadores e Logs - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta was created to Detecta Clear Command History technique (T1146), que involves executing commands designed to erase or clear command history in command line shells, como cmd.exe, PowerShell, Bash, among others. These commands often used by attackers to hinder forensic analysis and avoid Detecta de actions performed on system.
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion
+// MITRE Techniques:   T1070
+// Recorrencia (run):  5 minuto(s)
+// Janela de dados:    5 minuto(s)
+// Sigma equivalente:  tentativa-de-apagar-indicadores-e-logs-powershell.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceProcessEvents
+| where FileName in ("cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe") // Considera os principais shells de linha de comando
+| where ProcessCommandLine has_any ("-c", "clear-history", "Clear-History", "history -c", "rm -rf") // Comandos para limpar o histórico
+| project TimeGenerated, DeviceName, InitiatingProcessAccountName,InitiatingProcessFileName, ProcessCommandLine, ReportId
+| extend AlertSeverity = case(ProcessCommandLine has "clear-history", "High", ProcessCommandLine has "Clear-History", "Medium", "Low")
+| order by TimeGenerated desc

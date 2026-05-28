@@ -3,25 +3,90 @@
 // ============================================================
 //
 // Descricao:
-// This rule Monitora customer daily consumption, set at 100 GB/dias, and alerts when it reaches 90%.
+// Monitora equipamentos categorizados como High Severity: Applies to those plataformas that must enviando logs constantemente, tempo maximo for an alert to gerado e 50 minutes. Revision update: <TICKET_ID>
 //
 // Provider:           Microsoft - Sentinel Heartbeat
 // Severidade:         High
 // MITRE Tactics:      Impact
 // MITRE Techniques:   T1489
 // Recorrencia (run):  1 hora(s)
-// Janela de dados:    1 dia(s)
+// Janela de dados:    2 hora(s)
 // Sigma equivalente:  indisponibilidade-de-servico-coleta-de-logs-2.yml
 //
 // Observacao: query anonimizada - revise nomes de watchlists, dominios
 // internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
 // ============================================================
 
-let daily_limit_gb = 100; // Limite diário em GB
-let threshold_gb = daily_limit_gb * 0.9; // 90% do limite diário em GB
-Usage
-| where TimeGenerated >= startofday(now()) // Filtra o período desde o início do dia
-| summarize startime=min(TimeGenerated), EndTime=max(TimeGenerated),TotalLogsConsumedGB = sum(Quantity) / 1024 // Converte em GB e agrupa por tabela
-| where TotalLogsConsumedGB >= threshold_gb
-| order by TotalLogsConsumedGB desc // Ordena por consumo em ordem decrescente
-| project startime, EndTime, TotalLogsConsumedGB, Limit_Diario = daily_limit_gb, threshold_gb
+let DescriptionHeartbeat = dynamic("The Azure Monitor Agent has not sent logs to Microsoft Sentinel");
+let DescriptionAzureAD = dynamic("The Microsoft EntraID solution has not sent logs to Microsoft Sentinel");
+let DescriptionO365 = dynamic("The Office365 has not sent logs to Microsoft Sentinel");
+let DescriptionKong = dynamic("The Kong solution has not sent logs to Microsoft Sentinel");
+let DescriptionAWSWAF = dynamic("The AWS Web Application Firewall solution has not sent logs to Microsoft Sentinel");
+let DescriptionImperva = dynamic("The Imperva WAF solution has not sent logs to Microsoft Sentinel");
+let ConsultedTime = ago(30d);
+let ExceptionList = (_GetWatchlist('<WATCHLIST_SERVIDOR_CUSTOMIZAR>') | project SearchKey);
+let query1 = (
+Heartbeat
+| where TimeGenerated > ConsultedTime
+| where Computer !in ("SISAB220.<DOMINIO_INTERNO>", "l202-001", "l004-004","VBR008002-331.<DOMINIO_INTERNO>","VBR008002-330.<DOMINIO_INTERNO>","l101-001","W104-013.<DOMINIO_INTERNO>","VBR008002-238.<DOMINIO_INTERNO>","w902-008.<DOMINIO_INTERNO>","w902-006.<DOMINIO_INTERNO>") // Retirado o "W902-001" <TICKET_ID>
+| where not(Computer has_any (ExceptionList)) //<TICKET_ID>
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
+| where MinutesWithoutLogs >= 50
+| extend DescriptionHeartbeat
+);
+let query2 = (
+AuditLogs
+| where TimeGenerated > ConsultedTime
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by SourceSystem
+| where MinutesWithoutLogs >= 50
+| extend DescriptionAzureAD
+);
+let query3 = (
+OfficeActivity
+| where TimeGenerated > ConsultedTime
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by SourceSystem
+| where MinutesWithoutLogs >= 50
+| extend DescriptionO365
+);
+let query4 = ( 
+Heartbeat
+| where TimeGenerated > ago(1d)
+| where Computer contains "l004-004"
+| extend hour = datetime_part("hour", TimeGenerated)
+| where hour between (11 .. 23)
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
+| where MinutesWithoutLogs >= 50
+| extend DescriptionHeartbeat
+);
+let query5 = ( 
+Heartbeat
+| where TimeGenerated > ago(3d)
+| where Computer in ("l101-001","W104-013.<DOMINIO_INTERNO>")
+| extend hour = datetime_part("hour", TimeGenerated)
+| where hour between (11 .. 23)
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Computer
+| where MinutesWithoutLogs >= 50
+| extend DescriptionHeartbeat
+);
+let query6 = (
+KongEvents_CL
+| where TimeGenerated > ConsultedTime
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Type
+| where MinutesWithoutLogs >= 50
+| extend DescriptionKong
+);
+let query7 = (
+SigninLogs
+| where TimeGenerated > ConsultedTime
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by SourceSystem
+| where MinutesWithoutLogs >= 50
+| extend DescriptionAzureAD
+);
+let query8 = (
+AWS_WAF_LOGS_CL
+| where TimeGenerated > ConsultedTime
+| summarize Ultima_Conexion = max(TimeGenerated),MinutesWithoutLogs=datetime_diff("minute",now(), max(TimeGenerated)),NumberOfLastLogsReceived = count () by Type
+| where MinutesWithoutLogs >= 50
+| extend DescriptionAWSWAF
+);
+union query1,query2,query3,query4,query5,query6,query7,query8

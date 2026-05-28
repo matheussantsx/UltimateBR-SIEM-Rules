@@ -1,0 +1,42 @@
+title: "[Defender Endpoint] Tecnica de Mascaramento (Masquerading) - SDelete"
+id: 1e439f38-a4c4-455b-9042-983dec8bc299
+status: experimental
+description: |
+  This Detecta Procura por command line parameters associados com use de Sysinternals sdelete (https://docs.microsoft.com/sysinternals/downloads/sdelete) to delete multiple files on a host C drive. <comentario removido na anonimizacao> A threat actor may re-name tool to avoid Detecta and then use it for destructive attacks on a host.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.impact
+  - attack.t1485
+  - attack.t1036
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Defender for Endpoint (Sysmon-equivalent)
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+    | where EventID == 4688
+    | where Process !~ "sdelete.exe"
+    | where CommandLine has_all ("accepteula", "-r", "-s", "-q", "c:/")
+    | where CommandLine !has ("sdelete")

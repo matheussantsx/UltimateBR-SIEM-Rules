@@ -1,0 +1,30 @@
+// ============================================================
+// [Defender Endpoint] Modificacao de Conta para Persistencia - PowerShell
+// ============================================================
+//
+// Descricao:
+// Detecta "virtual usuarios" activities in environment indicating possible persistence. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1098, T1136
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-powershell-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceLogonEvents
+| where AccountDomain =~ "virtual users" // Case-insensitive matching for "virtual users"
+| where ActionType in ("LogonSuccess", "LogonFailed", "Logoff") // Focus on key logon activities
+| extend SuspiciousProcess = case(
+    InitiatingProcessCommandLine has_any ("powershell.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe"), "Yes",
+    InitiatingProcessCommandLine has_any ("net user", "net localgroup", "schtasks", "at"), "Yes",
+    "No"
+)
+| project TimeGenerated, AccountDomain, AccountName, ActionType, InitiatingProcessCommandLine, SuspiciousProcess, DeviceName
+| where SuspiciousProcess == "Yes" // Filter to show only suspicious activities
+| sort by TimeGenerated desc

@@ -1,0 +1,43 @@
+// ============================================================
+// [Defender Endpoint] Atividade Suspeita - Exfiltracao de Dados
+// ============================================================
+//
+// Descricao:
+// This consulta Monitora USB data exfiltration Monitora for possible USB data exfiltrations using Microsoft Defender XDR logs. Data exfiltration can caused intentionally or by mistake. Revision Update: <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Exfiltration
+// MITRE Techniques:   T1052
+// Recorrencia (run):  5 minuto(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-exfiltracao-de-dados.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let UsbDriveMount = 
+DeviceEvents
+| where ActionType=="UsbDriveMounted"
+| extend ParsedFields=parse_json(AdditionalFields)
+| project DeviceId, DeviceName, DriveLetter=ParsedFields.DriveLetter, MountTime=Timestamp,
+ProductName=ParsedFields.ProductName,SerialNumber=ParsedFields.SerialNumber,Manufacturer=ParsedFields.Manufacturer
+| order by DeviceId asc, MountTime desc;
+let FileCreation = (DeviceFileEvents
+| where InitiatingProcessAccountName != "system"
+| where ActionType == "FileCreated"
+| where FolderPath !startswith "C:\\"
+| where FolderPath !startswith "\\"
+| where FolderPath !startswith "/home/"
+| where FolderPath !startswith "/Library/"
+| project ReportId,DeviceId,InitiatingProcessAccountDomain,
+InitiatingProcessAccountName,InitiatingProcessAccountUpn,
+FileName, FolderPath, SHA256, Timestamp, SensitivityLabel, IsAzureInfoProtectionApplied
+| order by DeviceId asc, Timestamp desc);
+FileCreation 
+| lookup kind=inner (UsbDriveMount) on DeviceId
+| where FolderPath startswith DriveLetter
+| where Timestamp >= MountTime
+| summarize arg_max(MountTime, *),make_list(FileName) by InitiatingProcessAccountUpn
+| order by DeviceId asc, Timestamp desc

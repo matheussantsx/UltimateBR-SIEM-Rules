@@ -1,0 +1,92 @@
+title: "[Defender O365] Indicio de Phishing por E-mail - Ransomware"
+id: da7fea91-9928-43b2-833f-7a89aa478e58
+status: experimental
+description: |
+  “Email messages containing malicioso files removed after delivery” indicates that email messages containing malicioso attachments were Detecta after delivery in usuarios' inboxes and then automatically removed by Microsoft Defender for Office 365. malicioso attachments can contain threats como malware, ransomware, malicioso scripts or other files designed to compromise user device or data. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1566
+logsource:
+  product: m365
+  service: defender-office
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Defender for Office 365
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where AlertName == "Email messages containing malicious file removed after delivery​"
+  | extend ParsedEntities = parse_json(Entities)
+  // Expande o array Entities
+  | mv-expand ParsedEntities
+  | extend 
+      AuthDetails = iff(isnotempty(ParsedEntities.AuthDetails), ParsedEntities.AuthDetails, dynamic(null)),
+      FilesArray = iff(isnotempty(ParsedEntities.Files), ParsedEntities.Files, dynamic(null)),
+      P1Sender = tostring(ParsedEntities.P1Sender),
+      SenderIP = tostring(ParsedEntities.SenderIP)
+  | where isnotempty(P1Sender) and isnotempty(SenderIP)
+  // Processa Files sem duplicar
+  | mv-apply FilesArray on (
+      summarize Files = make_list(pack("FileName", FilesArray.Name, "FileHash", FilesArray.FileHashes[0].Value))
+  )
+  // Processa AuthDetails sem duplicar
+  | mv-apply AuthDetails on (
+      summarize AuthDetails = make_list(pack("AuthName", AuthDetails.Name, "AuthValue", AuthDetails.Value))
+  )
+  // Consolida os dados por TenantId e outros campos principais
+  | summarize 
+      Files = make_list(Files),
+      AuthDetails = make_list(AuthDetails)
+      by TimeGenerated, DisplayName, AlertName, AlertSeverity, Description, ProviderName, VendorName, VendorOriginalId, SystemAlertId, ResourceId, SourceComputerId, AlertType, ConfidenceLevel, ConfidenceScore, IsIncident, StartTime, EndTime, ProcessingEndTime, ProductName, AlertLink, Status, CompromisedEntity, Tactics, Techniques, SubTechniques, Type, RemediationSteps, P1Sender, SenderIP
+  // Seleciona os campos desejados
+  | project 
+      TimeGenerated,
+      DisplayName,
+      AlertName,
+      AlertSeverity,
+      Description,
+      ProviderName,
+      VendorName,
+      VendorOriginalId,
+      SystemAlertId,
+      ResourceId,
+      SourceComputerId,
+      AlertType,
+      ConfidenceLevel,
+      ConfidenceScore,
+      IsIncident,
+      StartTime,
+      EndTime,
+      ProcessingEndTime,
+      ProductName,
+      AlertLink,
+      Status,
+      CompromisedEntity,
+      Tactics,
+      Techniques,
+      SubTechniques,
+      Type,
+      RemediationSteps,
+      Files,
+      AuthDetails,
+      P1Sender,
+      SenderIP

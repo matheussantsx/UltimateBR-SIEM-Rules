@@ -1,0 +1,62 @@
+title: "[AD / Windows] Modificacao de Conta para Persistencia"
+id: fa72bc02-f302-46be-be1b-8875bd311625
+status: experimental
+description: |
+  This consulta creates a parser to interpret and categorize changes in User conta Control (UAC) flags, translating raw numeric codes into human-readable descriptions. purpose de this KQL consulta e to Detecta, Monitora, and analyze user conta modifications, helping security teams Identifica potential privilege escalation, persistence, or security policy violations by providing clear insight into UAC changes across environment. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/16
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let AdminWhiteList = (_GetWatchlist('<WATCHLIST_ADMINCREATEUSER_CUSTOMIZAR>') 
+      | project SearchKey);
+  let UACDescriptionWatchlist = (_GetWatchlist('<WATCHLIST_UACCODELIST_U394_CUSTOMIZAR>')
+      | project UACCode = tostring(SearchKey), Description);
+  SecurityEvent
+  | where isnotempty(UserAccountControl) and UserAccountControl != "-"
+  | where AccountType == "User"
+  | where SubjectAccount !contains "adm" and SubjectAccount !contains "cluster"
+  | extend UACFlags = extract_all(@"([0-9]{4})", UserAccountControl)
+  | mv-expand UACFlags
+  | extend UACFlags = tostring(UACFlags)
+  | where SubjectUserName !in~ (AdminWhiteList)
+  | join kind=leftouter (UACDescriptionWatchlist) on $left.UACFlags == $right.UACCode
+  | extend ['User Account Flag Description'] = coalesce(Description, "Unknown")
+  | extend Action = ['User Account Flag Description']
+  | extend Description = "monitorar e analisar modificações em contas de usuário, ajudando as equipes de segurança a identificar possíveis violações de privilégios, persistência ou políticas de segurança"
+  | project
+      TimeGenerated,
+      TargetAccount,
+      Actor=SubjectAccount,
+      UserAccountControl=UACFlags,
+      ['User Account Flag Description'],
+      Action,
+      SubjectUserName,
+      EventData,
+      Description

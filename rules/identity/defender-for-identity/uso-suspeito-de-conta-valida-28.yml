@@ -1,0 +1,64 @@
+title: "[Defender for Identity] Uso Suspeito de Conta Valida"
+id: 22851bd5-db13-4953-95c3-715481add503
+status: experimental
+description: |
+  This Detecta Identifica suspeito additions de contas to sensitive groups, que may indicate privilege escalation or unauthorized access tentativas. These sensitive groups, como Domain Admins or Enterprise Admins, critical to organization security and their unauthorized modification could compromise entire environment. rule extracts usernames, domain controllers, Kerberos usage details, and DNS domains associados com alert for deeper investigation. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.t1078
+  - attack.t1136
+  - attack.t1098
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  // Query to analyze "Suspicious additions to sensitive groups" alerts
+  SecurityAlert
+  | where Status == "New"  // Filter only new alerts
+  | where AlertName == "Suspicious additions to sensitive groups"  // Focus on the specific alert type
+  // Extract usernames (multiple values) from Entities
+  | extend Usernames = extract_all(@'"Name":"(.*?)"', Entities)
+  // Extract Domain Controllers from Entities
+  | extend DomainControllers = extract_all(@'"HostName":"(.*?)"', Entities)
+  // Extract DnsDomain from Entities
+  | extend DnsDomain = extract(@'"DnsDomain":"(.*?)"', 1, Entities)
+  // Extract Kerberos details from Description (if applicable)
+  // Summarize data for analysis
+  | summarize 
+      Usernames = make_list(tolower(Usernames)),  // Normalize and group usernames
+      DomainControllers = make_list(tolower(tostring(DomainControllers))),  // Normalize and group domain controllers
+      DnsDomain = any(tolower(DnsDomain)),  // Normalize and select a representative DnsDomain
+      StartTime = any(StartTime),  // Use a representative StartTime
+      EndTime = any(EndTime),  // Use a representative EndTime
+      Description = any(Description),  // Include representative description
+      Entities = any(Entities)  // Include representative entities
+    by TimeGenerated, AlertName, ProviderName, AlertType
+  // Project relevant fields for investigation
+  | project TimeGenerated, AlertName, Description, ProviderName, AlertType, 
+            Usernames, DomainControllers, DnsDomain, StartTime, EndTime,Entities
+  // Sort results by most recent
+  | order by TimeGenerated desc

@@ -1,0 +1,45 @@
+title: "[AD / Windows] Criacao Suspeita de Conta"
+id: 03193521-4ad4-4f65-90a1-2ab93dce31ff
+status: experimental
+description: |
+  This use case leverages identity directory evento logs to Monitora quando new device contas created. consulta filters for events onde ActionType e "Device conta Created", indicating that a new machine conta has been provisioned. It captures key metadata como time de evento, application involved, name de created device, provisioning device, and conta-related details (UPN, display name, and domain). Playbook Link: <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/07/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1136
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 8 hora(s)
+# Janela de dados (queryPeriod / lookup): 8 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  IdentityDirectoryEvents
+  | where ActionType == "Device Account Created"
+  | where AccountUpn != "<USUARIO@DOMINIO>"
+  | project-rename DeviceCreated = TargetDeviceName, DeviceProvisioner = DestinationDeviceName
+  | extend LocalTime = format_datetime(TimeGenerated - 3h, 'M/d/yyyy, h:mm:ss.fff tt')
+  | project LocalTime, ActionType, Application, DeviceCreated, AccountUpn, AccountDisplayName, AccountDomain, DeviceProvisioner
+  | summarize 
+      Devices = make_list(pack("Device", DeviceCreated, "Time", LocalTime)),
+      DeviceCount = count()
+      by AccountUpn, AccountDisplayName, AccountDomain, DeviceProvisioner

@@ -1,0 +1,35 @@
+// ============================================================
+// [Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload)
+// ============================================================
+//
+// Descricao:
+// Alerts when a malware was Detecta but not blocked. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1204
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload-4.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceEvents
+| where TimeGenerated >= ago(1h)
+| where ActionType contains "AntivirusDetection"
+| extend ThreatName = AdditionalFields.ThreatName
+| extend WasExecutingWhileDetect = AdditionalFields.WasExecutingWhileDetected
+| extend WasRemediated = AdditionalFields.WasRemediated
+| extend ReportSource = AdditionalFields.ReportSource
+| extend ResourceSchema = AdditionalFields.ResourceSchema
+| extend DetectionGuid = AdditionalFields.DetectionGuid
+| extend ContainerData = AdditionalFields.Container
+| extend ThreatHash = MD5
+| extend ThreatSha = SHA1
+| where WasRemediated == false
+| project TimeGenerated, DeviceName, DeviceId, ThreatName, WasRemediated, WasExecutingWhileDetect, ReportSource, FolderPath, FileName, InitiatingProcessFileName
+, InitiatingProcessCommandLine, ThreatHash, InitiatingProcessAccountName, InitiatingProcessAccountDomain, ActionType, ContainerData, ThreatSha, MachineGroup, ReportId, InitiatingProcessAccountSid
+| where ThreatName !contains "CustomEnterpriseBlock"

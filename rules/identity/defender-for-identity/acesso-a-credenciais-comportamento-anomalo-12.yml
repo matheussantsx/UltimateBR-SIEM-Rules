@@ -1,0 +1,54 @@
+title: "[Defender for Identity] Acesso a Credenciais - Comportamento Anomalo"
+id: b85f0713-d00c-4d98-8a9a-3cc2bb19c956
+status: experimental
+description: |
+  Monitora Kerberos Service Ticket Operations to log Kerberos TGS service ticket requests. In particular, irregular patterns de activity (e.g., contas making numerous requests, evento ID 4769, within a small period de time, as well as events with status Type 0x17 Revision update: <TICKET_ID> <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.t1558
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+      | where TimeGenerated >= ago(1h)
+      | where ProductName == "Azure Advanced Threat Protection"  // Defender for Identity
+      | where AlertName contains "ticket" or AlertName contains "Roasting"
+      | where Tactics contains "credential"
+      // Parse the Entities field to extract account, IP, and host data
+      | extend ParsedEntities = parse_json(Entities)
+      | mv-expand ParsedEntities  // Expand the array of entities
+      | extend EntityType = tostring(ParsedEntities.Type),
+               EntityName = tostring(ParsedEntities.Name),
+               EntityHostName = tostring(ParsedEntities.HostName),
+               EntityIP = tostring(ParsedEntities.Address),
+               EntityDetails = tostring(ParsedEntities.Details)
+      | extend AccountUpn = iff(EntityType == "account", EntityName, ""),
+               HostName = iff(EntityType contains "host", EntityHostName, ""),
+               IpAddress = iff(EntityType contains "ip", EntityIP, "")
+      // Filter to focus on accounts, IPs, and hosts
+      | extend Severity = AlertSeverity
+      | summarize count() by AlertName, TimeGenerated, Description, AccountUpn, HostName, IpAddress,Entities

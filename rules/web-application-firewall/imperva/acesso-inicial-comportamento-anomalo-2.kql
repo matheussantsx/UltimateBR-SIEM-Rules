@@ -1,0 +1,23 @@
+// ============================================================
+// [Imperva WAF] Acesso Inicial - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// following use case has objective de Monitora suspeito SQL Injection requests not blocked by Imperva WAF. consulta analyzes requests that uses user-agent field on header to pass SQL arguments. <comentario removido na anonimizacao>
+//
+// Provider:           Imperva - Imperva WAF
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, Execution, DefenseEvasion
+// MITRE Techniques:   T0819, T1203, T1211
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  acesso-inicial-comportamento-anomalo-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let iSQL = _GetWatchlist('<WATCHLIST_ISQL_ARGS_CUSTOMIZAR>') | project isql_args;
+ImpervaWAFCloud
+| where DvcAction !in ("REQ_BLOCKED_SECURITY", "REQ_BLOCKED_ACL", "REQ_BLOCKED_COOKIELESS_SESSION", "REQ_CHALLENGE_CAPTCHA", "REQ_BAD_CLIENT_CLOSED_CONNECTION", "REQ_BLOCKED_SESSION") and HttpStatusCode !in ("403", "404")
+| where HttpUserAgentOriginal has_any (iSQL)

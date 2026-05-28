@@ -1,0 +1,39 @@
+// ============================================================
+// [Azure SQL] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Monitora SQL audit events by parsing detailed information from Windows evento logs. It Identifica specific activities related to database operations, including actions performed by database admin or privileged contas. Improper activity from conta ing-dms-aws_usr on improper object. Revision Update: <TICKET_ID> Playbook for this use-case can encontrados em here: <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Azure SQL / SQL Audit
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, Execution, Persistence, PrivilegeEscalation, Impact
+// MITRE Techniques:   T1078, T1059, T1098, T1548, T1565
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-21.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+WindowsEvent
+| extend EventDataString = tostring(EventData)
+| extend EventTime = extract(@"event_time:(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", 1, EventDataString)
+| extend ActionID = extract(@"action_id:([^\s]+)", 1, EventDataString)
+| extend ServerPrincipalId = extract(@"server_principal_id:([^\s]+)", 1, EventDataString)
+| extend PrincipalId = extract(@"principal_id:([^\s]+)", 1, EventDataString)
+| extend ObjectName = extract(@"object_name:([^\s]+)", 1, EventDataString)
+| extend Statement = extract(@"statement:([^\s]+)", 1, EventDataString)
+| extend ServerInstanceName = extract(@"server_instance_name:([^\s]+)", 1, EventDataString)
+| extend SchemaName = extract(@"schema_name:([^\s]+)", 1, EventDataString)
+| extend ServerPrincipalName = extract(@"server_principal_name:([^\s]+)", 1, EventDataString)
+| extend DatabaseName = extract(@"database_name:([^\s]+)", 1, EventDataString)
+| extend ClientIP = extract(@"client_ip:([^\s]+)", 1, EventDataString)
+| extend HostName = extract(@"host_name:([^\s]+)", 1, EventDataString)
+| extend TransactionID = extract(@"transaction_id:([^\s]+)", 1, EventDataString)
+| extend ApplicationName = extract(@"application_name:([^\s]+)", 1, EventDataString)
+| where not(ServerInstanceName has "SISAB051H\\\\DESENV") // DESCONSIDERAR O AMBIENTE DE TESTES <TICKET_ID>
+| where ServerPrincipalName == "ing-dms-aws_usr" and ObjectName != "awsdms_truncation_safeguard" // A conta “ing-dms-aws_usr” só deve atuar no object_name “awsdms_truncation_safeguard” com exceção da “SISAB051H\\DESENV”
+| project-away EventDataString
+| project TimeGenerated, EventTime, DatabaseAdmin = ServerPrincipalName,ServerInstanceName, ActionID, Statement, DatabaseName, ServerPrincipalId, ObjectName, LogSource = Computer, EventData, ClientIP,HostName,TransactionID, ApplicationName

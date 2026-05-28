@@ -1,0 +1,48 @@
+title: "[Correlacao] Reconhecimento Interno - Comportamento Anomalo"
+id: 9cdf9f6e-39a2-4f19-b5e2-64f5e3201995
+status: experimental
+description: |
+  This rule Monitora each new servidor (Linux servidor) to generate an alert. For new servers, we considering a threshold de environment for last 7 dias seen. We using neste rule DeviceInfo for Linux distributions. Its was requested by client in TICKET: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/09/04
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1082
+logsource:
+  product: azure
+  service: sentinel-custom
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 7 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Correlacao Customizada
+# --------------------------------------------------------------
+kql: |
+  let ServersList = (_GetWatchlist('<WATCHLIST_SERVERS_CUSTOMIZAR>')
+      | project SearchKey);
+  let seven_days_ago = ago(7d);
+  let recent_devices = DeviceInfo
+      | where Timestamp >= seven_days_ago and OSPlatform == "Linux"
+      | summarize LastSeen = max(Timestamp) by DeviceId, DeviceName,OSDistribution;
+  let known_devices = DeviceInfo
+      | where Timestamp < seven_days_ago and OSPlatform == "Linux"
+      | summarize LastSeen = max(Timestamp) by DeviceId;
+  recent_devices
+  | join kind=leftanti known_devices on DeviceId
+  | where DeviceName has_any (ServersList)
+  | project DeviceName, LastSeen,OperatinSystem = OSDistribution

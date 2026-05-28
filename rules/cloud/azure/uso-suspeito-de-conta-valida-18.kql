@@ -1,0 +1,43 @@
+// ============================================================
+// [Azure] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// It e alerted every time a user e classified as "high" risk and RiskState e Identifica as "atRisk". This rule e Monitora using Microsoft EntraID Protection with Microsoft EntraID Signin logs. Revision update: <TICKET_ID> <TICKET_ID> More info: https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks https://learn.microsoft.com/en-us/azure/azure-Monitora/reference/tables/signinlogs <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         High
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1078
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-18.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SigninLogs
+//Find risky Signin
+| where RiskState == "atRisk" and ResultType == 0
+| extend Signin_Time = TimeGenerated
+| where RiskLevelDuringSignIn == "high"
+| summarize
+    AppDisplayName=make_set(AppDisplayName),
+    ClientAppUsed=make_set(ClientAppUsed),
+    UserAgent=make_set(UserAgent),
+    CorrelationId=make_set(CorrelationId),
+    Signin_Time= min(Signin_Time),
+    RiskEventTypes=make_set(RiskEventTypes)
+    by
+    ConditionalAccessStatus,
+    IPAddress,
+    IsRisky,
+    ResourceDisplayName,
+    RiskDetail,
+    ResultType,
+    RiskLevelAggregated,
+    RiskLevelDuringSignIn,
+    RiskState,
+    UserPrincipalName=tostring(tolower(UserPrincipalName)),
+    SourceSystem

@@ -1,0 +1,80 @@
+title: "[Azure] Uso Suspeito de Conta Valida - Geolocalizacao Anomala"
+id: 43bd41bf-7a38-4de7-a9df-f9dd56973765
+status: experimental
+description: |
+  This consulta Busca for bem-sucedido user logins from different countries within 3 hours. Creation date: <TICKET_ID> Change reason: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/05
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 3 hora(s)
+# Janela de dados (queryPeriod / lookup): 3 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let WhiteListApp = datatable (app: string) 
+      [
+      'Genesys_Cloud'
+  ]; // Lista de Exceção para Aplicações - <TICKET_ID>
+  //let timeframe = ago(3h);
+  let threshold = 2;
+  _Im_Authentication_SigninLogsV03()
+  //| where TimeGenerated > timeframe
+  | where EventType == 'Logon'
+      and EventResult == 'Success'
+  | where isnotempty(SrcGeoCountry)
+  | where AppDisplayName !in (WhiteListApp)
+  | summarize
+      StartTime        = min(TimeGenerated)
+      ,
+      EndTime        = max(TimeGenerated)
+      ,
+      Vendors        = make_set(EventVendor, 128)
+      ,
+      Products       = make_set(EventProduct, 128)
+      ,
+      NumOfCountries = dcount(SrcGeoCountry)
+      ,
+      Countries      = make_set(SrcGeoCountry, 128)
+      ,
+      IPlist         = make_set(IPAddress)
+      by TargetUserId, TargetUsername, TargetUserType, AppDisplayName
+  | where NumOfCountries >= threshold
+  | where TargetUserType !in ("Application", "Service", "System", "Other", "Machine", "ServicePrincipal")
+  | where TargetUsername !contains "<DOMINIO_INTERNO>" //solicitação  de exceção <CLIENTE> <TICKET_ID>/<TICKET_ID>
+  | extend
+      Name = iif(
+             TargetUsername contains "@"
+      ,
+             tostring(split(TargetUsername, '@', 0)[0])
+      ,
+             TargetUsername
+         ),
+      UPNSuffix = iif(
+                  TargetUsername contains "@"
+      ,
+                  tostring(split(TargetUsername, '@', 1)[0])
+      ,
+                  ""
+              )

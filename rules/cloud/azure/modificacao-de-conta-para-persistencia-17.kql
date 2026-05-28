@@ -1,0 +1,51 @@
+// ============================================================
+// [Azure] Modificacao de Conta para Persistencia
+// ============================================================
+//
+// Descricao:
+// Este caso de uso monitora todas as alterações realizadas em aplicativos empresariais, atributos de segurança personalizados e configurações de usuário dentro do ambiente. Ele identifica a criação, modificação ou exclusão dessas configurações e gera um alerta caso a ação seja executada por um usuário não autorizado. Esse monitoramento é essencial para garantir a integridade das configurações de segurança e evitar acessos indevidos ou modificações não planejadas. <comentario removido na anonimizacao> <TICKET_ID>
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         Informational
+// MITRE Tactics:      PrivilegeEscalation, Persistence
+// MITRE Techniques:   T1098
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-17.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let InfraTeam = _GetWatchlist('<WATCHLIST_INFRATEAM_CUSTOMIZAR>')
+    | project user;
+let DeviceInfo = 
+    IdentityLogonEvents
+    | where isnotempty(DeviceName)
+    | summarize userVistoEm = make_set(DeviceName, 5) by AccountUpn;
+AuditLogs
+| where Category == "ApplicationManagement"
+| where OperationName in ("Add policy to application", "Remove policy from application", "Update application")
+| where Identity !in ("AAD App Management")
+| mv-expand TargetResources  
+| extend
+    ObjetoAlterado = iff(isnotnull(TargetResources.displayName), tostring(TargetResources.displayName), tostring(TargetResources.userPrincipalName)),
+    TipodoObjeto = tostring(TargetResources.type),
+    AlteradoPor = tostring(InitiatedBy.user.userPrincipalName),
+    IPAddress = tostring(InitiatedBy.user.ipAddress),
+    modifiedProperties = TargetResources.modifiedProperties
+| where AlteradoPor !in (InfraTeam)
+| where Identity <> "Power Virtual Agents Service" //exceção atualização da própria microsoft
+| lookup kind=leftouter DeviceInfo on $left.AlteradoPor == $right.AccountUpn
+| extend Description = "monitora as alterações realizadas em aplicativos empresariais, atributos de segurança personalizados e configurações de usuário dentro do ambiente"
+| project-reorder
+    TimeGenerated,
+    Identity,
+    Category,
+    OperationName,
+    TipodoObjeto,
+    ObjetoAlterado,
+    AlteradoPor,
+    IPAddress,
+    modifiedProperties,
+    userVistoEm

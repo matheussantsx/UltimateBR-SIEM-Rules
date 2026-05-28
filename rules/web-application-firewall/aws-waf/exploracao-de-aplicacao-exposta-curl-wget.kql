@@ -1,0 +1,34 @@
+// ============================================================
+// [AWS WAF] Exploracao de Aplicacao Exposta - Curl/Wget
+// ============================================================
+//
+// Descricao:
+// Detecta requests with commands in URI. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Amazon Web Services - AWS WAF
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, PrivilegeEscalation
+// MITRE Techniques:   T1190, T1055
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    2 hora(s)
+// Sigma equivalente:  exploracao-de-aplicacao-exposta-curl-wget.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let intervalo_maximo = 1; // 1 minuto de dirença de um log para o outro
+let cmd_lst = dynamic(['%2fetc%2fpasswd', '%2fetc%2fshadow', 'ping', 'whoami', '%2fbin%2fbash', 'curl', 'exec', 'wget', 'gcc' , 'uname', 'systeminfo', 'rout', 'hostname', 'ifconfig']);
+AWS_WAF_LOGS_CL
+| where httpRequest_uri_s has_any (cmd_lst)
+| where httpRequest_headers_s has_any ("cld.<DOMINIO_INTERNO>","<DOMINIO_INTERNO>")
+| where action_s !has "BLOCK"
+| join kind= leftouter (
+KongEvents_CL
+| project TimeGenerated, client_ip_s, environment_s, request_method_s, request_url_s, request_path_s, response_status_d, Type
+) on $left.httpRequest_clientIp_s == $right.client_ip_s
+| where request_path_s == httpRequest_uri_s
+| extend time_diff = abs(datetime_diff('minute', TimeGenerated, TimeGenerated1))
+| where intervalo_maximo >= time_diff
+| where tostring(response_status_d) startswith "2"
+| project TimeGenerated, action_s, httpRequest_uri_s,httpRequest_httpMethod_s, httpSourceName_s, httpRequest_clientIp_s, labels_s, httpRequest_country_s ,environment_s, httpRequest_args_s, ruleGroupList_s, httpRequest_headers_s, TimeGenerated1, client_ip_s, environment_s1, request_method_s, request_url_s, request_path_s, response_status_d, Type1

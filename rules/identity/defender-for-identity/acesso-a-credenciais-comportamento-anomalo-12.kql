@@ -1,0 +1,38 @@
+// ============================================================
+// [Defender for Identity] Acesso a Credenciais - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Monitora Kerberos Service Ticket Operations to log Kerberos TGS service ticket requests. In particular, irregular patterns de activity (e.g., contas making numerous requests, evento ID 4769, within a small period de time, as well as events with status Type 0x17 Revision update: <TICKET_ID> <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Identity (MDI)
+// Severidade:         Medium
+// MITRE Tactics:      CredentialAccess
+// MITRE Techniques:   T1558
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  acesso-a-credenciais-comportamento-anomalo-12.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+    | where TimeGenerated >= ago(1h)
+    | where ProductName == "Azure Advanced Threat Protection"  // Defender for Identity
+    | where AlertName contains "ticket" or AlertName contains "Roasting"
+    | where Tactics contains "credential"
+    // Parse the Entities field to extract account, IP, and host data
+    | extend ParsedEntities = parse_json(Entities)
+    | mv-expand ParsedEntities  // Expand the array of entities
+    | extend EntityType = tostring(ParsedEntities.Type),
+             EntityName = tostring(ParsedEntities.Name),
+             EntityHostName = tostring(ParsedEntities.HostName),
+             EntityIP = tostring(ParsedEntities.Address),
+             EntityDetails = tostring(ParsedEntities.Details)
+    | extend AccountUpn = iff(EntityType == "account", EntityName, ""),
+             HostName = iff(EntityType contains "host", EntityHostName, ""),
+             IpAddress = iff(EntityType contains "ip", EntityIP, "")
+    // Filter to focus on accounts, IPs, and hosts
+    | extend Severity = AlertSeverity
+    | summarize count() by AlertName, TimeGenerated, Description, AccountUpn, HostName, IpAddress,Entities

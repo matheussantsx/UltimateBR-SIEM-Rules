@@ -1,0 +1,53 @@
+// ============================================================
+// [Defender Endpoint] Mecanismo de Elevacao de Privilegio
+// ============================================================
+//
+// Descricao:
+// Detecta when a process, especially a flagged malicioso process, modifies sensitive Windows registry paths. By correlating registry modifications with process creation events and checking contra known malicioso hash lists, rule provides insight into potential malicioso activity involving unauthorized or harmful registry changes. Revision update: <TICKET_ID> <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      DefenseEvasion, Persistence, PrivilegeEscalation, Execution
+// MITRE Techniques:   T1548, T1112, T1547, T1053
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  mecanismo-de-elevacao-de-privilegio.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let process_creation_threshold = 10m;  // Define how recent the process creation must be
+let sensitive_registry_paths = dynamic([
+    @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
+    @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services",
+    @"HKEY_LOCAL_MACHINE\Software\Policies\Microsoft\Windows Defender",
+    @"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tasks"
+]);
+let flagged_hashes = externaldata(Hash: string)
+[
+    @"https://raw.githubusercontent.com/LGOG/Flagged_Hash_list/refs/heads/main/Flagged_Hash_List.csv"
+]
+with (format="csv");
+let flagged_hashes1 = externaldata(Hash: string)
+[
+    @"https://raw.githubusercontent.com/romainmarcoux/malicious-hash/refs/heads/main/full-hash-sha256-aa.txt",
+    @"https://raw.githubusercontent.com/romainmarcoux/malicious-hash/refs/heads/main/full-hash-sha1-aa.txt",
+    @"https://raw.githubusercontent.com/romainmarcoux/malicious-hash/refs/heads/main/full-hash-md5-aa.txt"
+]
+with (format="txt");
+let new_processes = DeviceProcessEvents
+| where TimeGenerated > ago(process_creation_threshold)  // Only consider recent processes
+| summarize by DeviceId, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessCreationTime, InitiatingProcessSHA1, InitiatingProcessMD5, InitiatingProcessSHA256, InitiatingProcessAccountName, InitiatingProcessFolderPath;
+DeviceRegistryEvents
+| where ActionType == "RegistryKeyCreated" or ActionType == "RegistryValueSet"  // Focus on registry modification events
+| where RegistryKey has_any (sensitive_registry_paths)  // Monitor critical paths
+| join kind=inner (
+    new_processes
+) on DeviceId
+| where TimeGenerated > ago(process_creation_threshold)
+| extend FileHash = coalesce(InitiatingProcessSHA256, InitiatingProcessSHA1, InitiatingProcessMD5)  // Create FileHash column
+| where FileHash in~ (flagged_hashes) or FileHash in~ (flagged_hashes1)
+| project TimeGenerated, DeviceName, InitiatingProcessFileName, CommandLine = InitiatingProcessCommandLine1, RegistryKey, RegistryValueName, FileHash, InitiatingProcessCreationTime,AccountName = InitiatingProcessAccountName1, FolderPath = InitiatingProcessFolderPath1, ProcessID = InitiatingProcessId, tostring(MachineGroup), ActionType
+| order by TimeGenerated desc

@@ -1,0 +1,73 @@
+// ============================================================
+// [AD / Windows] Execucao de Interpretador de Comandos / Script
+// ============================================================
+//
+// Descricao:
+// Detecta use de Net Use and Netsh commands, que often related to malicioso lateral movement events. Revision update: <TICKET_ID> <TICKET_ID> <TICKET_ID>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Medium
+// MITRE Tactics:      Execution, LateralMovement
+// MITRE Techniques:   T1059, T1021, T1623, T0807, T0853
+// Recorrencia (run):  30 minuto(s)
+// Janela de dados:    30 minuto(s)
+// Sigma equivalente:  execucao-de-interpretador-de-comandos-script-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Query para detectar comandos net use/netsh com agrupamento por janelas de 30 minutos
+// e informações adicionais de conta da tabela IdentityLogonEvents
+DeviceEvents
+| where TimeGenerated >= ago(7d)
+| where InitiatingProcessCommandLine has_any ("net use", "netsh")
+| where InitiatingProcessCommandLine !contains "show"
+| where InitiatingProcessCommandLine !contains "http delete sslcert"
+| where InitiatingProcessCommandLine !contains "http add sslcert"
+// Exceções para WorkSpaces AWS e configurações de interface
+| where InitiatingProcessCommandLine !contains "advfirewall firewall delete rule \"name=WorkSpaces Streaming Protocol\""
+| where InitiatingProcessCommandLine !contains "advfirewall firewall add rule \"name=WorkSpaces Streaming Protocol Temp\""
+| where InitiatingProcessCommandLine !contains "interface ipv6 set interface"
+| where InitiatingProcessCommandLine !contains "TaniumClient.exe"
+| where InitiatingProcessParentFileName !contains ("FortiSSLVPNdaemon.exe") //Exceções para executáveis
+| where InitiatingProcessParentFileName !in ("sdiagnhost.exe", "uncsetting.exe")
+// Converter o nome da conta para minúsculas para join case-insensitive
+| extend AccountNameLower = tolower(InitiatingProcessAccountName)
+// Agrupar eventos semelhantes por dispositivo em janelas de 30 minutos
+| summarize 
+    arg_max(TimeGenerated, *), // Pega o evento mais recente com todos os detalhes
+    CommandLines = make_set(InitiatingProcessCommandLine, 100), // Coleta todos os comandos únicos (até 100)
+    Count = count() // Conta quantas ocorrências houve
+    by DeviceName, bin(TimeGenerated, 30m), AccountNameLower // Incluir o nome em minúsculas no agrupamento
+// Join com a tabela IdentityLogonEvents para informações adicionais da conta
+| join kind=leftouter (
+    IdentityLogonEvents
+    | where TimeGenerated > ago(1d) // Considerar dados recentes
+    | extend AccountNameLower = tolower(AccountName)
+    | summarize arg_max(TimeGenerated, *) by AccountNameLower // Pegar as informações mais recentes para cada conta
+    | project 
+        AccountNameLower,
+        LogonAccountName = AccountName, // Nome original preservado
+        AccountUpn,
+        AccountDisplayName
+    )
+    on AccountNameLower
+// Projetar campos relevantes incluindo informações de conta e agrupamento
+| project 
+    TimeGenerated,
+    AccountSid,
+    AccountName = InitiatingProcessAccountName,
+    AccountUpn,
+    AccountDisplayName,
+    DeviceName,
+    MachineGroup,
+    InitiatingProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessParentFileName,
+    InitiatingProcessFolderPath,
+    FileName,
+    CommandLines, // Lista de comandos únicos executados no período
+    EventCount = Count // Número de eventos agrupados
+| where InitiatingProcessCommandLine <> "\"netsh.exe\" lan add profile filename=c:\\temp\\Ethernet.xml interface=Ethernet" //<TICKET_ID> exceção solicitada e autorizada após validação de processo interno
+| where InitiatingProcessCommandLine !contains "c:\\temp\\Ethernet.xml"//<TICKET_ID> exceção solicitada e autorizada após validação de processo interno

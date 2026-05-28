@@ -1,0 +1,64 @@
+title: "[Defender for Identity] Execucao de Interpretador de Comandos / Script"
+id: bd6f9ccc-202a-40ef-b2b9-3c77c683a343
+status: experimental
+description: |
+  Remote code execution tentativas - Alerts when a computer makes repetitive tentativas to remotely execute commands on domain controllers using WMI methods.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/12
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1059
+  - attack.t1053
+logsource:
+  product: azure
+  service: defender-for-identity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Identity (MDI)
+# --------------------------------------------------------------
+kql: |
+  let WhiteListIP = datatable ( host:string ) 
+  ["AnomalousHost"]; // tabla para ingresar excepciones de Host
+  let network = (
+      DeviceNetworkEvents 
+      | extend SourceHost =  extract(@'(.*?)\x2E',1,DeviceName )
+      );
+  let DomainControl = datatable ( host:string, IP:string ) 
+  [
+  "sisab201","10.0.35.121",
+  "sisab220","10.0.35.152"
+   ]; // tabla para ingresar excepciones
+  SecurityAlert
+  | where AlertName contains "Remote code execution attempt"
+  | extend DominiosHost = extract_all(@'"DnsDomain":"(.*?)\x22', Entities)
+  | extend Host= extract_all(@'"HostName":"(.*?)\x22', Entities)
+  | mv-expand Host | extend Host = tostring(Host)
+  | extend AnomalousIP = tolower(extract(@'from (.*?)\x2c',1, Description))
+  | extend Host = tolower(Host)
+  | where Host != AnomalousIP
+  | where AnomalousIP !in~ (WhiteListIP)
+  | join kind= fullouter   DomainControl
+  on $left.Host == $right.host
+  | project TimeGenerated,VendorName,ProviderName,DisplayName,AlertName,Description,Host,IP,DominiosHost,AnomalousIP,StartTime,EndTime
+  | join network
+  on $left.AnomalousIP == $right.SourceHost
+  | where RemoteIP == IP
+  | summarize ListDestinationHost=make_set(Host), ListAction= make_set(ActionType), ListInitialProcessAccountName =make_set(InitiatingProcessAccountName), ListCommandLine=make_set(InitiatingProcessCommandLine), Count =count() by AnomalousIP, VendorName,ProviderName,DisplayName,AlertName,Description,Host,IP,tostring(DominiosHost),StartTime,EndTime,MachineGroup
+  | project-reorder  StartTime,EndTime,VendorName,ProviderName,DisplayName,AlertName,Description,Host,IP,MachineGroup

@@ -1,0 +1,61 @@
+title: "[Entra Identity Protection] Atividade Suspeita - Alteracao de Grupo"
+id: 927ab948-d088-4b6e-889b-d25d1bf0c83f
+status: experimental
+description: |
+  User and group membership reconnaissance (SAMR) - Alerta quando suspeito SAMR consulta sent from a host. alert contains Host and IPs from onde consulta e being made, as well as remote computer and objects (usuarios or groups) that to discovered.
+author: UltimateBR-SIEM-Rules
+date: 2025/12/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1087
+  - attack.t1069
+logsource:
+  product: azure
+  service: identity-protection
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 hora(s)
+# Janela de dados (queryPeriod / lookup): 5 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Entra ID Identity Protection
+# --------------------------------------------------------------
+kql: |
+  let WhiteListHost = datatable (host:string) ["host_exemplo"]; 
+  SecurityAlert
+  | where Status == "New"
+  | where AlertName contains "User and group membership reconnaissance (SAMR)"
+  // Normalização e Extração
+  | extend AccountName = tostring(extract(@'(.*?)\s', 0, Description))
+  | extend AnomalousHost = tolower(tostring(extract(@'on (.*?)\s', 1, Description)))
+  | mv-expand Entity = todynamic(Entities)
+  | where Entity.Type == "host"
+  | extend TargetHost = tolower(tostring(Entity.HostName))
+  | where TargetHost != AnomalousHost
+  | where AnomalousHost !in (WhiteListHost)
+  // Join com tratamento de case
+  | join kind=inner (
+      IdentityQueryEvents 
+      | where AdditionalFields.["ARG.TASK"] == "SAMR query"
+      | extend Hostname = tolower(tostring(extract(@'(.*?)\x2E', 1, DeviceName)))
+      | extend DestinationHost = tolower(tostring(extract(@'(.*?)\x2E', 1, DestinationDeviceName)))
+  ) on $left.AnomalousHost == $right.Hostname
+  // Validação pós-join
+  | where DestinationHost == TargetHost
+  | summarize ListQueryUsersTarget = make_set(QueryTarget), count() 
+      by TimeGenerated, DisplayName, AlertSeverity, AccountName, TargetHost, 
+         AnomalousHost, IPAddress, DestinationIPAddress, Protocol = Application
+  | project-rename AnomalousIPAdress = IPAddress, TargertIPAdress = DestinationIPAddress

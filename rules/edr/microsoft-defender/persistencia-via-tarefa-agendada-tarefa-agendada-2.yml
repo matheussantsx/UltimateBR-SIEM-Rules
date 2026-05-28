@@ -1,0 +1,47 @@
+title: "[Defender Endpoint] Persistencia via Tarefa Agendada - Tarefa Agendada"
+id: 4be2558e-8607-4890-b5f2-90b9606f5ad9
+status: experimental
+description: |
+  Scheduled Task/Job technique (T1053) e used by attackers to ensure persistence on a system after initial compromise. By creating or modifying scheduled tasks, attacker can ensure that their code runs automatically at specific times, even after reboots or system wipes. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1053
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let exception_commandline = dynamic(["Microsoft\\Office\\Office", "C:\\Program Files\\Adobe\\Adobe Creative Cloud Experience\\CCXProcess.exe","Microsoft\\SqlServerExtension\\SqlServerExtensionPermissionProvider","\\Lenovo","/TN"]);
+  let exception_proccessFileName = dynamic(["rtkauduservice64.exe", "powermgrinst.exe"]);
+  DeviceProcessEvents
+  | where FileName == "schtasks.exe" // Focando exclusivamente em schtasks.exe
+  | where InitiatingProcessFileName !in ("officeclicktorun.exe", "officesvcmgr.exe", "configscheduledtask.exe")
+  | where not(ProcessCommandLine has_any (exception_commandline)) and not(InitiatingProcessFileName has_any (exception_proccessFileName))
+  | where ProcessCommandLine has_any ("create", "delete", "change", "run") // Comandos diretamente relacionados a tarefas agendadas
+  | project TimeGenerated, DeviceName, AccountName , InitiatingProcessFileName, ProcessCommandLine, ReportId, FileName
+  | extend AlertSeverity = case(ProcessCommandLine has "create" or ProcessCommandLine has "change", "High", ProcessCommandLine has "delete", "Medium", "Low")
+  | order by TimeGenerated desc

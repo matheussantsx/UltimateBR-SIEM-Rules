@@ -1,0 +1,123 @@
+// ============================================================
+// [Defender Endpoint] Execucao Suspeita - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// "suspeito service launched" alert in Microsoft Defender for Endpoint indicates that a service has been initiated on system and e considered suspeito. This alert e triggered when Defender Detecta creation or execution de a service potentially associados com malicioso or unauthorized activities. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1569
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    15 minuto(s)
+// Sigma equivalente:  execucao-suspeita-comportamento-anomalo.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where DisplayName == "Suspicious service launched"
+| where isnotempty(Entities) // Certifique-se de que há entidades antes de expandir
+| mv-expand ExpandedEntities = parse_json(Entities)
+| extend 
+    Entity_Type = tostring(ExpandedEntities["Type"]) // Identifica o tipo da entidade
+| extend 
+    ProcessId = tostring(ExpandedEntities["ProcessId"]),
+    CommandLine = tostring(ExpandedEntities["CommandLine"]),
+    CreationTimeUtc = todatetime(ExpandedEntities["CreationTimeUtc"]),
+    ImageDirectory = tostring(ExpandedEntities["ImageFile"]["Directory"]),
+    ImageName = tostring(ExpandedEntities["ImageFile"]["Name"]),
+    ImageSHA256 = tostring(ExpandedEntities["ImageFile"]["FileHashes"][2]["Value"]),
+    ParentProcessId = tostring(ExpandedEntities["ParentProcess"]["ProcessId"]),
+    ParentCommandLine = tostring(ExpandedEntities["ParentProcess"]["CommandLine"]),
+    ParentImageDirectory = tostring(ExpandedEntities["ParentProcess"]["ImageFile"]["Directory"]),
+    ParentImageName = tostring(ExpandedEntities["ParentProcess"]["ImageFile"]["Name"]),
+    ParentImageSHA256 = tostring(ExpandedEntities["ParentProcess"]["ImageFile"]["FileHashes"][2]["Value"]),
+    DnsDomain = iff(Entity_Type == "host", tostring(ExpandedEntities["DnsDomain"]), ""),
+    HostName = iff(Entity_Type == "host", tostring(ExpandedEntities["HostName"]), ""),
+    OSFamily = iff(Entity_Type == "host", tostring(ExpandedEntities["OSFamily"]), ""),
+    OSVersion = iff(Entity_Type == "host", tostring(ExpandedEntities["OSVersion"]), ""),
+    MdatpDeviceId = iff(Entity_Type == "host", tostring(ExpandedEntities["MdatpDeviceId"]), ""),
+    FQDN = iff(Entity_Type == "host", tostring(ExpandedEntities["FQDN"]), ""),
+    AadDeviceId = iff(Entity_Type == "host", tostring(ExpandedEntities["AadDeviceId"]), ""),
+    HealthStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["HealthStatus"]), ""),
+    LastSeen = iff(Entity_Type == "host", todatetime(ExpandedEntities["LastSeen"]), datetime(null)),
+    LastExternalIpAddress = iff(Entity_Type == "host", tostring(ExpandedEntities["LastExternalIpAddress"]), ""),
+    LastIpAddress = iff(Entity_Type == "host", tostring(ExpandedEntities["LastIpAddress"]), ""),
+    AvStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["AvStatus"]), ""),
+    OnboardingStatus = iff(Entity_Type == "host", tostring(ExpandedEntities["OnboardingStatus"]), ""),
+    LastUpdated = todatetime(parse_json(ExtendedProperties)["LastUpdated"]),
+    IncidentId = tostring(parse_json(ExtendedProperties)["IncidentId"])
+| serialize // Garante a consistência na sequência
+| extend ProcessRank = row_number() // Numera os processos dinamicamente
+| summarize 
+    Process1_CommandLine = anyif(CommandLine, ProcessRank == 1),
+    Process1_CreationTimeUtc = anyif(CreationTimeUtc, ProcessRank == 1),
+    Process1_ImageDirectory = anyif(ImageDirectory, ProcessRank == 1),
+    Process1_ImageName = anyif(ImageName, ProcessRank == 1),
+    Process1_ImageSHA256 = anyif(ImageSHA256, ProcessRank == 1),
+    Process1_ParentProcessId = anyif(ParentProcessId, ProcessRank == 1),
+    Process1_ParentCommandLine = anyif(ParentCommandLine, ProcessRank == 1),
+    Process1_ParentImageDirectory = anyif(ParentImageDirectory, ProcessRank == 1),
+    Process1_ParentImageName = anyif(ParentImageName, ProcessRank == 1),
+    Process1_ParentImageSHA256 = anyif(ParentImageSHA256, ProcessRank == 1),
+    DnsDomain = any(DnsDomain),
+    HostName = any(HostName),
+    OSFamily = any(OSFamily),
+    OSVersion = any(OSVersion),
+    MdatpDeviceId = any(MdatpDeviceId),
+    FQDN = any(FQDN),
+    AadDeviceId = any(AadDeviceId),
+    HealthStatus = any(HealthStatus),
+    LastSeen = any(LastSeen),
+    LastExternalIpAddress = any(LastExternalIpAddress),
+    LastIpAddress = any(LastIpAddress),
+    AvStatus = any(AvStatus),
+    OnboardingStatus = any(OnboardingStatus),
+    LastUpdated = any(LastUpdated),
+    IncidentId = any(IncidentId),
+    AlertName = any(AlertName),
+    AlertSeverity = any(AlertSeverity),
+    Description = any(Description),
+    VendorName = any(VendorName),
+    Tactics = any(Tactics),
+    Techniques = any(Techniques),
+    SubTechniques = any(SubTechniques),
+    TimeGenerated = any(TimeGenerated)
+| where isnotempty(Process1_ImageName) or isnotempty(HostName) // Filtra eventos válidos
+| project
+    TimeGenerated,
+    Process1_CreationTimeUtc,
+    LastUpdated,
+    IncidentId,
+    AlertName,
+    Description,
+    AlertSeverity,
+    Tactics,
+    Techniques,
+    SubTechniques,
+    VendorName,
+    HostName,
+    DnsDomain,
+    FQDN,
+    OSFamily,
+    OSVersion,
+    HealthStatus,
+    AvStatus,
+    OnboardingStatus,
+    LastIpAddress,
+    LastExternalIpAddress,
+    Process1_ImageDirectory,
+    Process1_ImageName,
+    Process1_CommandLine,
+    Process1_ImageSHA256,
+    Process1_ParentProcessId,
+    Process1_ParentImageDirectory,
+    Process1_ParentImageName,
+    Process1_ParentCommandLine,
+    Process1_ParentImageSHA256,
+    MdatpDeviceId,
+    AadDeviceId,
+    LastSeen

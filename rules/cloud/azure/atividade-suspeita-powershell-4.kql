@@ -1,0 +1,33 @@
+// ============================================================
+// [Azure] Atividade Suspeita - PowerShell
+// ============================================================
+//
+// Descricao:
+// consulta Monitora a criacao de files associados com screenshots in user directories. Screenshots can used by adversaries to collect sensitive information displayed on screen, como credentials, e-mails or documents. This Detecta focuses on files with common image extensions and analyzes initiating processes related to legitimate capture tools or scripts that can used for automated captures. threshold: 5 captures in 5 minutes <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         Medium
+// MITRE Tactics:      Collection
+// MITRE Techniques:   T1113
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-powershell-4.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Detecção avançada de Screen Capture
+DeviceFileEvents
+| where TimeGenerated >= ago(5m)
+| where FileName matches regex @".*\.png|.*\.jpeg|.*\.jpg|.*\.bmp|.*\.gif|.*\.tiff|.*\.webp"
+| where FolderPath startswith "C:\\Users\\"
+| where InitiatingProcessFileName in ("explorer.exe", "mspaint.exe", "snippingtool.exe", "powershell.exe")
+    or InitiatingProcessCommandLine has_any ("PrintWindow", "CopyFromScreen", "ScreenCapture")
+| extend IsSuspicious = iff(InitiatingProcessFileName in ("powershell.exe", "cmd.exe") 
+    or InitiatingProcessCommandLine contains "screenshot", true, false)
+| where IsSuspicious
+| project TimeGenerated, DeviceName, FileName, FolderPath, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessAccountName, IsSuspicious
+| order by TimeGenerated desc
+| summarize count() by DeviceName, FolderPath, InitiatingProcessAccountName
+| where count_ >= 5

@@ -1,0 +1,54 @@
+title: "[Microsoft 365] Modificacao de Conta para Persistencia - PowerShell"
+id: 970c2043-650b-46db-a172-74d69c07af8c
+status: experimental
+description: |
+  Identifica if any tampering e done to either auditlog, ATP Safelink, SafeAttachment, AntiPhish or Dlp policy. An Adversario may use this technique to evade Detecta or avoid other policy based defenses. Referencias: https://docs.microsoft.com/powershell/module/exchange/advanced-threat-protection/remove-antiphishrule?view=exchange-ps. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.defense_evasion
+  - attack.t1098
+  - attack.t1562
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  let opList = OfficeActivity 
+  | where RecordType == "ExchangeAdmin"
+  | where Operation has_any ("Remove", "Disable")
+  | where Operation has_any ("AntiPhish", "SafeAttachment", "SafeLinks", "Dlp", "Audit")
+  | distinct Operation;
+  OfficeActivity
+  | where RecordType == "ExchangeAdmin"
+  // Removi o filtro restrito de UserType para pegar qualquer alteração administrativa
+  | where Operation in~ (opList)
+  // Tratamento simplificado de IP (removendo a porta se existir)
+  | extend ClientIPOnly = tostring(split(ClientIP, ":")[0])
+  | summarize 
+      StartTimeUtc = min(TimeGenerated), 
+      EndTimeUtc = max(TimeGenerated), 
+      OperationCount = count() 
+      by Operation, UserType, UserId, ClientIP = ClientIPOnly, ResultStatus, Parameters
+  | extend timestamp = StartTimeUtc, AccountCustomEntity = UserId, IPCustomEntity = ClientIP

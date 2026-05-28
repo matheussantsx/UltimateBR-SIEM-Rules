@@ -1,0 +1,59 @@
+title: "[Defender Endpoint] Atividade Suspeita - Exfiltracao de Dados"
+id: 9d57974a-4162-437b-9c8a-a7e53af75701
+status: experimental
+description: |
+  This consulta Monitora USB data exfiltration Monitora for possible USB data exfiltrations using Microsoft Defender XDR logs. Data exfiltration can caused intentionally or by mistake. Revision Update: <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/04/03
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.t1052
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let UsbDriveMount = 
+  DeviceEvents
+  | where ActionType=="UsbDriveMounted"
+  | extend ParsedFields=parse_json(AdditionalFields)
+  | project DeviceId, DeviceName, DriveLetter=ParsedFields.DriveLetter, MountTime=Timestamp,
+  ProductName=ParsedFields.ProductName,SerialNumber=ParsedFields.SerialNumber,Manufacturer=ParsedFields.Manufacturer
+  | order by DeviceId asc, MountTime desc;
+  let FileCreation = (DeviceFileEvents
+  | where InitiatingProcessAccountName != "system"
+  | where ActionType == "FileCreated"
+  | where FolderPath !startswith "C:\\"
+  | where FolderPath !startswith "\\"
+  | where FolderPath !startswith "/home/"
+  | where FolderPath !startswith "/Library/"
+  | project ReportId,DeviceId,InitiatingProcessAccountDomain,
+  InitiatingProcessAccountName,InitiatingProcessAccountUpn,
+  FileName, FolderPath, SHA256, Timestamp, SensitivityLabel, IsAzureInfoProtectionApplied
+  | order by DeviceId asc, Timestamp desc);
+  FileCreation 
+  | lookup kind=inner (UsbDriveMount) on DeviceId
+  | where FolderPath startswith DriveLetter
+  | where Timestamp >= MountTime
+  | summarize arg_max(MountTime, *),make_list(FileName) by InitiatingProcessAccountUpn
+  | order by DeviceId asc, Timestamp desc

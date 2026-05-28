@@ -1,0 +1,49 @@
+title: "[Defender XDR] Uso Suspeito de Conta Valida"
+id: 45ecd3c6-0234-4513-a738-7a03c87b4748
+status: experimental
+description: |
+  This rule Identifica device logons from IPs addresses not associados com any machine in Microsoft Defender ATP.
+author: UltimateBR-SIEM-Rules
+date: 2024/08/01
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t1078
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  DeviceLogonEvents
+  | where RemoteIPType == "Public"
+  | join kind=leftanti (
+      DeviceNetworkInfo
+      | project NetworkInfo = todynamic(IPAddresses )
+      | mvexpand NetworkInfo
+      | project IpAddress = tostring(parse_json(NetworkInfo).IPAddress)
+      | distinct IpAddress
+  ) on $left.RemoteIP == $right.IpAddress // Removes any IP addresses assigned to a device
+  | join kind=leftanti (
+      IdentityLogonEvents
+      | where ISP != "INTERNAL_NETWORK"
+  ) on $left.RemoteIP == $right.IPAddress // Remove any IP addresses identified as internal by Microsoft Cloud App Security
+  | summarize EarliestEvent = min(Timestamp), LatestEvent = max(Timestamp), Instances = count(), DistinctMachines = dcount(DeviceId) by AccountDomain,DeviceName,InitiatingProcessCommandLine,InitiatingProcessFolderPath, AccountName, LogonType, RemoteIP, ActionType

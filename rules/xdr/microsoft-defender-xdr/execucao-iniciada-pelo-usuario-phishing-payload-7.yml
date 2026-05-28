@@ -1,0 +1,97 @@
+title: "[Defender XDR] Execucao Iniciada pelo Usuario (Phishing Payload)"
+id: ae939938-962c-4150-a6d1-e7fa38adea5a
+status: experimental
+description: |
+  This analytical rule Identifica instances onde a user has accessed a malicioso file based on security alerts ingested into Microsoft Sentinel. It leverages Microsoft Defender for XDR to extract relevant details from alert entities and contextualize them for further investigation. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1204
+logsource:
+  product: m365
+  service: defender-xdr
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 30 minuto(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender XDR
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where AlertName == "User accessed a malicious file"
+  | where isnotempty(Entities) // Certifique-se de que há entidades
+  | mv-expand ExpandedEntities = parse_json(Entities)
+  | extend 
+      Entity_Type = tostring(ExpandedEntities["Type"])
+  | extend 
+      AccountName = iff(Entity_Type == "account", tostring(ExpandedEntities["AccountName"]), ""),
+      UPNSuffix = iff(Entity_Type == "account", tostring(ExpandedEntities["UPNSuffix"]), ""),
+      Sid= iff(Entity_Type == "account", tostring(ExpandedEntities["Sid"]), ""),
+      UserPrincipalName = iff(Entity_Type == "account", tostring(ExpandedEntities["UserPrincipalName"]), ""),
+      DomainName = iff(Entity_Type == "account", tostring(ExpandedEntities["DomainName"]), ""),
+      AadUserId = iff(Entity_Type == "account", tostring(ExpandedEntities["AadUserId"]), ""),
+      IsDomainJoined = iff(Entity_Type == "account", tostring(ExpandedEntities["IsDomainJoined"]), ""),
+      CloudAppName = iff(Entity_Type == "cloud-application", tostring(ExpandedEntities["Name"]), ""),
+      AppId = iff(Entity_Type == "cloud-application", tostring(ExpandedEntities["AppId"]), ""),
+      IPAddress = iff(Entity_Type == "ip", tostring(ExpandedEntities["Address"]), ""),
+      Verdict = tostring(ExpandedEntities["ThreatAnalysisSummary"][0]["Verdict"]),
+      CreatedTimeUtc = todatetime(ExpandedEntities["CreatedTimeUtc"])
+  | summarize 
+      Account_Name = any(AccountName),
+      UPN_Suffix = any(UPNSuffix),
+      Sid = any(Sid),
+      UserPrincipal_Name = any(UserPrincipalName),
+      Domain_Name = any(DomainName),
+      Aad_UserId = any(AadUserId),
+      Is_DomainJoined = any(IsDomainJoined),
+      CloudApp_Name = any(CloudAppName),
+      App_Id = any(AppId),
+      IP_Address = any(IPAddress),
+      Verdict_Summary = any(Verdict),
+      Created_Time = any(CreatedTimeUtc),
+      AlertName = any(AlertName),
+      AlertSeverity = any(AlertSeverity),
+      Description = any(Description),
+      VendorName = any(VendorName),
+      Tactics = any(Tactics),
+      Techniques = any(Techniques),
+      SubTechniques = any(SubTechniques),
+      TimeGenerated = any(TimeGenerated)
+  | where isnotempty(Account_Name) or isnotempty(CloudApp_Name) or isnotempty(IP_Address)
+  | project
+      TimeGenerated,
+      AlertName,
+      Description,
+      AlertSeverity,
+      Tactics,
+      Techniques,
+      SubTechniques,
+      VendorName,
+      Account_Name,
+      UserPrincipal_Name,
+      Domain_Name,
+      Aad_UserId,
+      Is_DomainJoined,
+      CloudApp_Name,
+      App_Id,
+      IP_Address,
+      Verdict_Summary,
+      Created_Time,
+      UPN_Suffix,
+      Sid

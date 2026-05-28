@@ -1,0 +1,51 @@
+title: "[Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload)"
+id: 7db2ec31-f6dd-4bb0-b213-7ed824b9efee
+status: experimental
+description: |
+  Alerts when a malware was Detecta but not blocked. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t1204
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  DeviceEvents
+  | where TimeGenerated >= ago(1h)
+  | where ActionType contains "AntivirusDetection"
+  | extend ThreatName = AdditionalFields.ThreatName
+  | extend WasExecutingWhileDetect = AdditionalFields.WasExecutingWhileDetected
+  | extend WasRemediated = AdditionalFields.WasRemediated
+  | extend ReportSource = AdditionalFields.ReportSource
+  | extend ResourceSchema = AdditionalFields.ResourceSchema
+  | extend DetectionGuid = AdditionalFields.DetectionGuid
+  | extend ContainerData = AdditionalFields.Container
+  | extend ThreatHash = MD5
+  | extend ThreatSha = SHA1
+  | where WasRemediated == false
+  | project TimeGenerated, DeviceName, DeviceId, ThreatName, WasRemediated, WasExecutingWhileDetect, ReportSource, FolderPath, FileName, InitiatingProcessFileName
+  , InitiatingProcessCommandLine, ThreatHash, InitiatingProcessAccountName, InitiatingProcessAccountDomain, ActionType, ContainerData, ThreatSha, MachineGroup, ReportId, InitiatingProcessAccountSid
+  | where ThreatName !contains "CustomEnterpriseBlock"

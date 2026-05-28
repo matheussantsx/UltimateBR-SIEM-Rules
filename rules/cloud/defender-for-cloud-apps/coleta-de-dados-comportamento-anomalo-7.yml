@@ -1,0 +1,49 @@
+title: "[Defender MCAS] Coleta de Dados - Comportamento Anomalo"
+id: 14ab8911-0fa4-4925-bef2-33a73141492b
+status: experimental
+description: |
+  Detecta suspeito inbox forwarding rules created in Microsoft Cloud App Security (MCAS). Attackers often create auto-forwarding rules in a compromised email conta to exfiltrate sensitive e-mails without raising suspicion. rule specifically triggers on new security alerts from MCAS related to suspeito forwarding rules. Creation date: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/06
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.collection
+  - attack.t1114
+logsource:
+  product: m365
+  service: mcas
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Cloud Apps (MCAS)
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where ProviderName == "MCAS"  // Microsoft Cloud App Security alerts
+  | where AlertName has "Suspicious inbox forwarding rule"
+  | where Status == "New"
+  | extend Account = tostring(parse_json(Entities)[0].Name),
+           IPAddress = tostring(parse_json(Entities)[1].Address),
+           AppId = tostring(parse_json(Entities)[5].AppId),
+           AppName = tostring(parse_json(Entities)[5].Name),
+           RuteType = tostring(parse_json(Entities)[2].ConfigType),
+           RuleName = tostring(parse_json(Entities)[2].RuleName),
+           MailboxPrimaryAddress = tostring(parse_json(Entities)[2].MailboxPrimaryAddress),
+           MailboxExternalAddress = tostring(parse_json(Entities)[4].MailboxPrimaryAddress)
+  | order by TimeGenerated desc
+  | project-away DisplayName,SystemAlertId,VendorOriginalId,ProcessingEndTime,Tactics,Type, Techniques, SubTechniques

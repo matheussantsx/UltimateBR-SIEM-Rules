@@ -1,0 +1,49 @@
+title: "[Defender Endpoint] Mecanismo de Elevacao de Privilegio - PowerShell"
+id: cb33d6d5-486c-4ce5-9cd0-07fb707b50da
+status: experimental
+description: |
+  This consulta Detecta potentially malicioso tentativas to bypass User conta Control (UAC) using executables commonly abused for this purpose, como eventvwr.exe, fodhelper.exe, sdclt.exe, and cmstp.exe. consulta filters processes with suspeito command-line arguments like /c, /k, -Command, Bypass, NoProfile, or -exec bypass, que indicate adversaries attempting to execute code with elevated privileges without triggering UAC prompts. It also highlights processes initiated by suspeito parent processes (explorer.exe, cmd.exe, or powershell.exe) and short-lived executions (under 60 seconds), que indicative de automated or adversarial activity.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.t1548
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688  // Evento de criação de processo
+  | where NewProcessName has_any ("eventvwr.exe", "fodhelper.exe", "sdclt.exe", "cmstp.exe")  // Executáveis comuns para bypass de UAC
+  | extend IsSuspicious =
+      iff(CommandLine has_any ("/c", "/k", "-Command", "Bypass", "NoProfile", "-exec bypass"), "True", "False")
+  | where IsSuspicious == "True"  // Filtra apenas execuções com argumentos suspeitos
+  | extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+  | extend IsMaliciousParent = iff(ParentProcessName in ("explorer.exe", "cmd.exe", "powershell.exe"), "True", "False")
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName, IsMaliciousParent
+  | extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+  | where Duration < 60  // Detecta execuções rápidas, indicativo de automação
+  | where IsMaliciousParent == "True"  // Destaca execuções originadas de pais suspeitos
+  | order by LastSeen desc
+  | limit 50

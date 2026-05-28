@@ -1,0 +1,33 @@
+// ============================================================
+// [Defender Endpoint] Atividade Suspeita - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta Detecta potentially suspeito executions de system time-related commands, como w32tm.exe, net.exe, date.exe, time.exe, and tzutil.exe. These commands used to consulta, modify, or synchronize system time and date settings. suspeito command-line arguments like /consulta, /resync, /set, /get, or /status indicative de potential reconnaissance or misconfiguration tentativas by adversaries. consulta also highlights processes initiated by suspeito parent processes (cmd.exe, powershell.exe, or wscript.exe) and focuses on short-lived executions (under 30 seconds), que may indicate automated or malicioso activity.
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Discovery
+// MITRE Techniques:   T1124
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-powershell-5.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where EventID == 4688  // Evento de criação de processo
+| where NewProcessName has_any ("w32tm.exe", "net.exe", "date.exe", "time.exe", "tzutil.exe")  // Comandos relacionados ao horário do sistema
+| extend IsSuspicious =
+    iff(CommandLine has_any ("/query", "/resync", "/set", "/get", "/status"), "True", "False")  // Identifica argumentos suspeitos
+| where IsSuspicious == "True"  // Filtra apenas execuções suspeitas
+| extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName)  // Extrai o nome do processo pai
+| extend IsMaliciousParent = iff(ParentProcessName in ("cmd.exe", "powershell.exe", "wscript.exe"), "True", "False")
+| summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, ParentProcessName, IsMaliciousParent
+| extend Duration = datetime_diff("second", LastSeen, FirstSeen)
+| where Duration < 30  // Foco em execuções rápidas, indicativo de automação
+| where IsMaliciousParent == "True"  // Destaca execuções originadas de pais suspeitos
+| order by LastSeen desc
+| limit 50

@@ -1,0 +1,85 @@
+title: "[Defender Endpoint] Uso Suspeito de Conta Valida"
+id: c5ae68be-7f41-4aad-bc10-8ae89396b4ea
+status: experimental
+description: |
+  Monitora contas desabilitadas que ainda possuem atividades e logons no ambiente após 24 horas que foram desabilitadas. <comentario removido na anonimizacao> (<TICKET_ID>)
+author: UltimateBR-SIEM-Rules
+date: 2026/04/14
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.defense_evasion
+  - attack.persistence
+  - attack.credential_access
+  - attack.t1078
+  - attack.t0859
+  - attack.t1110
+  - attack.t1562
+  - attack.t1629
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 7 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let LookbackWindow = 7d; // Período para buscar desabilitações e reabilitações
+  let ActivityThreshold = 1d; 
+  // buscar Evento de Desabilitação da Conta (EventID 4725)
+  let DisabledAccounts = SecurityEvent
+      | where EventID == 4725
+      | where TimeGenerated > ago(LookbackWindow)
+      | extend AccountDisabledTime = TimeGenerated
+      | extend TargetSid = extract(@"<Data Name=""TargetSid"">([^<]+)</Data>", 1, EventData)
+      | project TargetUserName, TargetSid, AccountDisabledTime;
+  // Buscar Eventos de Reabilitação da Conta (EventID 4722)
+  let EnabledAccounts = SecurityEvent
+      | where EventID == 4722 // EventID 'A user account was enabled'
+      | where TimeGenerated > ago(LookbackWindow)
+      | extend AccountEnabledTime = TimeGenerated
+      | project TargetUserName, AccountEnabledTime;
+  // cruzar Desabilitadas com Reabilitadas (contas que foram Reabilitadas DEPOIS de desabilitadas)
+  let ReEnabledLater = DisabledAccounts
+      | join kind=inner EnabledAccounts on TargetUserName
+      | where AccountEnabledTime > AccountDisabledTime
+      // pegar apenas a reabilitação MAIS PRÓXIMA da desabilitação, caso haja múltiplas
+      | summarize MinEnableTime = min(AccountEnabledTime) by TargetUserName, AccountDisabledTime;
+  // Identificar Contas Desabilitadas que não foram Reabilitadas (ou a atividade é ANTES da reabilitação)
+  let TrulyDisabledAccounts = DisabledAccounts
+      | join kind=leftanti ReEnabledLater on TargetUserName // leftanti: Mantém apenas as linhas sem correspondência
+      | project TargetUserName,TargetSid, AccountDisabledTime;
+  // Buscar Atividades de Logon para as "Disabled de verdade" após 24 horas
+  TrulyDisabledAccounts
+  | join kind=inner DeviceLogonEvents on $left.TargetUserName == $right.AccountName
+  | where TimeGenerated > AccountDisabledTime + ActivityThreshold // Atividade APÓS 24 horas da desabilitação
+  | extend TimeSinceDisabled = TimeGenerated - AccountDisabledTime
+  | extend Description = "Monitora contas desabilitadas que ainda possuem atividades e logons no ambiente após 24 horas que foram desabilitadas."
+  | project
+      AccountName = TargetUserName,
+      TargetSid,
+      AccountDomain,
+      AccountDisabledTime,
+      ActivityTime = TimeGenerated,
+      TimeSinceDisabled,
+      DeviceName,
+      ActionType,
+      LogonType,
+      Description
+  | order by ActivityTime asc

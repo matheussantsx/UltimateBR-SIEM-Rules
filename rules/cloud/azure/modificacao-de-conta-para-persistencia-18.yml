@@ -1,0 +1,67 @@
+title: "[Azure] Modificacao de Conta para Persistencia"
+id: d517452d-533d-4b90-b80c-730f673de71a
+status: experimental
+description: |
+  Este caso de uso monitora todas as alterações realizadas em usuários, grupos, funções administrativas e configurações do Identity Governance dentro do Entra ID. Ele identifica a criação, modificação de permissões e exclusão desses itens e gera um alerta caso a ação seja executada por um usuário não autorizado. Esse monitoramento é fundamental para prevenir acessos indevidos, elevações de privilégio não autorizadas e possíveis violações de segurança. <comentario removido na anonimizacao> <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2026/02/12
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.privilege_escalation
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 3 hora(s)
+# Janela de dados (queryPeriod / lookup): 3 hora(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let InfraTeam = _GetWatchlist('<WATCHLIST_INFRATEAM_CUSTOMIZAR>')
+      | project user;
+  let IdentityTeam = _GetWatchlist('<WATCHLIST_IDENTITYTEAM_CUSTOMIZAR>')
+      | project user;
+  AuditLogs
+  // Filtramos pelas categorias principais de gerenciamento de identidade
+  | where SourceSystem == "Azure AD"
+  | where Category in ("UserManagement", "GroupManagement", "RoleManagement", "IdentityGovernance")
+  // Focamos em operações de escrita (criação, atualização, exclusão e adição de membros)
+  | where OperationName has_any ("Add member", "Update", "Delete", "Set", "Remove")
+  | extend InitiatedByApp = tostring(InitiatedBy.app.displayName)
+  | extend InitiatedByUser = tostring(InitiatedBy.user.userPrincipalName)
+  | extend TargetResource = tostring(TargetResources[0].displayName)
+  | extend TargetType = tostring(TargetResources[0].type)
+  | where isnotempty(InitiatedByUser)
+  | where Result <> "failure"
+  | where InitiatedByUser !in (InfraTeam) and InitiatedByUser !in (IdentityTeam)
+  | where InitiatedByUser <> "<USUARIO@DOMINIO>"
+  // Projeto as colunas mais importantes para análise rápida
+  | project-reorder
+      TimeGenerated,
+      Category,
+      OperationName,
+      Result,
+      InitiatedByUser,
+      InitiatedByApp,
+      TargetResource,
+      TargetType,
+      ResultDescription,
+      AdditionalDetails
+  //| sort by TimeGenerated desc

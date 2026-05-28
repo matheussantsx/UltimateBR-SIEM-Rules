@@ -1,0 +1,52 @@
+title: "[Correlacao] Reconhecimento Interno - Comportamento Anomalo"
+id: d22219eb-b99b-422a-b99f-056302d12c7e
+status: experimental
+description: |
+  This rule Monitora each new servidor (Windows servidor) to generate an alert. For new servers, we considering a threshold de environment for last 7 dias seen. We using neste rule DeviceInfo table for Windows Servers. Its was requested by client in TICKET: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/09/04
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1082
+logsource:
+  product: azure
+  service: sentinel-custom
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: informational
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 7 dia(s)
+# Janela de dados (queryPeriod / lookup): 14 dia(s)
+# Severidade original: Informational
+# Vendor: Microsoft | Produto: Correlacao Customizada
+# --------------------------------------------------------------
+kql: |
+  let ServersList = (_GetWatchlist('<WATCHLIST_SERVERS_CUSTOMIZAR>')
+      | project SearchKey);
+  let seven_days_ago = ago(7d);
+  let recent_devices = DeviceInfo
+      | where Timestamp >= seven_days_ago and OSDistribution contains "WindowsServer"
+      | where OnboardingStatus == "Onboarded"
+      | where DeviceName has "<DOMINIO_INTERNO>"
+      | summarize LastSeen = max(Timestamp), count() by DeviceName,OSDistribution;
+  let known_devices = DeviceInfo
+      | where Timestamp < seven_days_ago and OSDistribution contains "WindowsServer"
+      | where OnboardingStatus == "Onboarded"
+      | where DeviceName has "<DOMINIO_INTERNO>"
+      | summarize LastSeen = max(Timestamp), count() by DeviceName;
+  recent_devices
+  | join kind=leftanti known_devices on DeviceName
+  //| where DeviceName has_any (ServersList)
+  | project DeviceName, LastSeen,OperatingSystem = OSDistribution

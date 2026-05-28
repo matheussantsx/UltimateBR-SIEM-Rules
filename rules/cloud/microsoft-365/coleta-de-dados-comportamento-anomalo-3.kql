@@ -1,0 +1,61 @@
+// ============================================================
+// [Microsoft 365] Coleta de Dados - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Identifica when multiple (mais de one) usuarios mailboxes configured to forward to same destination. This could an attacker-controlled destination mailbox configured to collect mail from multiple compromised user contas.
+//
+// Provider:           Microsoft - Microsoft 365 / Office Activity
+// Severidade:         Medium
+// MITRE Tactics:      Collection, Exfiltration
+// MITRE Techniques:   T1114, T1020
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    7 dia(s)
+// Sigma equivalente:  coleta-de-dados-comportamento-anomalo-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+OfficeActivity
+| where Operation =~ "Set-Mailbox"
+| where Parameters has "ForwardingSmtpAddress"
+| extend parsed = parse_json(Parameters)
+| mv-expand parsed
+| where parsed.Name == "ForwardingSmtpAddress"
+| extend parameterName = tostring(parsed.Name), fwdingDestination = tostring(parsed.Value)
+| where isnotempty(fwdingDestination)
+| extend ClientIPOnly = case( 
+ClientIP has "." and ClientIP has ':', tostring(split(ClientIP,":")[0]), 
+ClientIP has "." and ClientIP has '-', tostring(split(ClientIP,"-")[0]), 
+ClientIP has ']-', tostring(trim_start(@'[[]',tostring(split(ClientIP,"]")[0]))),
+ClientIP has ']:', tostring(trim_start(@'[[]',tostring(split(ClientIP,"]")[0]))),
+isempty(ClientIP) and ClientIP_ has "." and ClientIP_ has ':', tostring(split(ClientIP_,":")[0]), 
+isempty(ClientIP) and ClientIP_ has "." and ClientIP_ has '-', tostring(split(ClientIP_,"-")[0]), 
+isempty(ClientIP) and ClientIP_ has ']-', tostring(trim_start(@'[[]',tostring(split(ClientIP_,"]")[0]))),
+isempty(ClientIP) and ClientIP_ has ']:', tostring(trim_start(@'[[]',tostring(split(ClientIP_,"]")[0]))),
+isnotempty(ClientIP), ClientIP,
+isnotempty(ClientIP_), ClientIP_,
+"IP Not Available"
+)  
+| extend Port = case(
+ClientIP has "." and ClientIP has ':', tostring(split(ClientIP,":")[1]), 
+ClientIP has "." and ClientIP has '-', tostring(split(ClientIP,"-")[1]), 
+ClientIP has ']-', tostring(split(ClientIP,"]-")[1]), 
+ClientIP has ']:', tostring(split(ClientIP,"]:")[1]), 
+isempty(ClientIP) and ClientIP_ has "." and ClientIP_ has ':', tostring(split(ClientIP_,":")[1]), 
+isempty(ClientIP) and ClientIP_ has "." and ClientIP_ has '-', tostring(split(ClientIP_,"-")[1]), 
+isempty(ClientIP) and ClientIP_ has ']-', tostring(split(ClientIP_,"]-")[1]),
+isempty(ClientIP) and ClientIP_ has ']:', tostring(split(ClientIP_,"]:")[1]),
+isnotempty(ClientIP), ClientIP,
+isnotempty(ClientIP_), ClientIP_,
+"IP Not Available"
+)
+| extend UserId = iff(isempty(UserId), UserId_, UserId)
+| summarize StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated), DistinctUserCount = dcount(UserId), UserId = make_set(UserId), 
+Ports = make_set(Port), EventCount = count() by fwdingDestination, ClientIP = ClientIPOnly 
+| where DistinctUserCount > 1
+| mv-expand UserId
+| extend UserId = tostring(UserId), Ports = tostring(Ports)
+| distinct StartTimeUtc, EndTimeUtc, UserId, DistinctUserCount, ClientIP, Ports, fwdingDestination, EventCount
+| extend timestamp = StartTimeUtc, AccountCustomEntity = UserId, IPCustomEntity = ClientIP

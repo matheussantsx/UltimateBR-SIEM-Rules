@@ -1,0 +1,61 @@
+title: "[Microsoft 365] Exfiltracao para Servico Web"
+id: e0f9851b-5458-4417-b82d-a32acf1d1a14
+status: experimental
+description: |
+  Creation date: <TICKET_ID> update: Identificar atividades de acesso e download de arquivos ou documentos armazenados no SharePoint ou OneDrive realizadas por contas externas ao domínio corporativo (fora dos domínios "<DOMINIO_INTERNO>", "<CLIENTE>.com.br" ou "bb.com.br"). Ajuste de correção <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/20
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.t1030
+  - attack.t1537
+  - attack.t1567
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  OfficeActivity
+  | where OfficeWorkload in ("SharePoint", "OneDrive")
+  | where Operation in ("FileDownloaded",
+  "CompanyLinkUsed",
+  "SharingLinkUsed",
+  "AddedToSharingLink",
+  "SecureLinkUsed")
+  | where isnotempty(UserId)
+  | where not(UserId has_any ("<DOMINIO_INTERNO>", "<CLIENTE>.com.br", "bb.com.br"))
+  | where UserId <> "app@sharepoint" //conta de serviço usada pelo SharePoint para executar ações automatizadas
+  | extend ClientApp = tostring(AppAccessContext.ClientAppName) 
+  | project-reorder
+      TimeGenerated,
+      UserId,
+      Operation,
+      ClientIP,
+      SourceFileName,
+      SourceFileExtension,
+      SourceRelativeUrl,
+      Site_Url,
+      OfficeWorkload,
+      UserAgent,
+      ClientApp
+  | summarize count() by UserId,Operation, ClientIP, OfficeWorkload, SourceRelativeUrl

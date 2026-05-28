@@ -1,0 +1,54 @@
+title: "[Microsoft 365] Modificacao de Conta para Persistencia - Phishing"
+id: 3f30d271-721a-40b7-99fa-7e046dd0cb8b
+status: experimental
+description: |
+  Often times after initial compromise attackers create inbox rules to delete e-mails that contain certain keywords. This e done so as to limit ability to warn compromised usuarios that they've been compromised. Below e a sample consulta that tries to Detecta this. Reference: https://www.reddit.com/r/sysadmin/comments/7kyp0a/recent_phishing_attempts_my_experience_and_what/
+author: UltimateBR-SIEM-Rules
+date: 2024/12/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.defense_evasion
+  - attack.t1098
+  - attack.t1078
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  let Keywords = dynamic(["helpdesk", " alert", " suspicious", "fake", "malicious", "phishing", "spam", "do not click", "do not open", "hijacked", "Fatal"]);
+  OfficeActivity
+  | where OfficeWorkload =~ "Exchange" 
+  | where Operation =~ "New-InboxRule" and (ResultStatus =~ "True" or ResultStatus =~ "Succeeded")
+  | where Parameters has "Deleted Items" or Parameters has "Junk Email"  or Parameters has "DeleteMessage"
+  | extend Events=todynamic(Parameters)
+  | parse Events  with * "SubjectContainsWords" SubjectContainsWords '}'*
+  | parse Events  with * "BodyContainsWords" BodyContainsWords '}'*
+  | parse Events  with * "SubjectOrBodyContainsWords" SubjectOrBodyContainsWords '}'*
+  | where SubjectContainsWords has_any (Keywords)
+   or BodyContainsWords has_any (Keywords)
+   or SubjectOrBodyContainsWords has_any (Keywords)
+  | extend ClientIPAddress = case( ClientIP has ".", tostring(split(ClientIP,":")[0]), ClientIP has "[", tostring(trim_start(@'[[]',tostring(split(ClientIP,"]")[0]))), ClientIP )
+  | extend Keyword = iff(isnotempty(SubjectContainsWords), SubjectContainsWords, (iff(isnotempty(BodyContainsWords),BodyContainsWords,SubjectOrBodyContainsWords )))
+  | extend RuleDetail = case(OfficeObjectId contains '/' , tostring(split(OfficeObjectId, '/')[-1]) , tostring(split(OfficeObjectId, '\\')[-1]))
+  | summarize count(), StartTimeUtc = min(TimeGenerated), EndTimeUtc = max(TimeGenerated) by  Operation, UserId, ClientIPAddress, ResultStatus, Keyword, OriginatingServer, OfficeObjectId, RuleDetail
+  | extend AccountName = tostring(split(UserId, "@")[0]), AccountUPNSuffix = tostring(split(UserId, "@")[1])

@@ -24,35 +24,94 @@ from pathlib import Path
 # 1. CONFIG DE PROVIDERS
 # ============================================================
 
-# Mapa: codigo no displayName (BR-02-XXX-YYY-...) -> (pasta, vendor, produto)
+# Mapa: codigo no displayName (BR-NN-XXX-YYY-...) -> (pasta, vendor, produto)
 PROVIDER_BY_CODE = {
-    ("FWL", "PAT"): ("firewall/palo-alto",          "Palo Alto",       "PAN-OS"),
-    ("FWL", "CSC"): ("firewall/cisco-asa",          "Cisco",           "Cisco ASA / FTD"),
-    ("FWL", "FRN"): ("firewall/fortinet",           "Fortinet",        "FortiGate"),
-    ("AZR", "MCS"): ("cloud/azure",                 "Microsoft",       "Azure Activity"),
-    ("ACD", "MCS"): ("identity/active-directory",   "Microsoft",       "Active Directory / Windows Security"),
-    ("EDR", "CRW"): ("edr/crowdstrike",             "CrowdStrike",     "Falcon"),
-    ("EML", "CSC"): ("email-security/cisco-esa",    "Cisco",           "Email Security Appliance"),
-    ("ROT", "CSC"): ("network/cisco-router",        "Cisco",           "IOS Router"),
-    ("CGW", "CTX"): ("network/citrix-gateway",      "Citrix",          "NetScaler / Gateway"),
-    ("SWG", "FCP"): ("web-gateway/forcepoint",      "Forcepoint",      "Cloud Security Gateway"),
+    # Firewalls
+    ("FWL", "PAT"): ("firewall/palo-alto",                       "Palo Alto",       "PAN-OS"),
+    ("FWL", "CSC"): ("firewall/cisco-asa",                       "Cisco",           "Cisco ASA / FTD"),
+    ("FWL", "FRN"): ("firewall/fortinet",                        "Fortinet",        "FortiGate"),
+    # WAF
+    ("WAF", "AWS"): ("web-application-firewall/aws-waf",         "Amazon Web Services", "AWS WAF"),
+    ("WAF", "IPV"): ("web-application-firewall/imperva",         "Imperva",         "Imperva WAF"),
+    # Cloud
+    ("AZR", "MCS"): ("cloud/azure",                              "Microsoft",       "Azure Activity"),
+    ("CNP", "ORS"): ("cloud/orca-security",                      "Orca Security",   "Orca Cloud Security"),
+    ("DCA", "MCS"): ("cloud/defender-for-cloud-apps",            "Microsoft",       "Defender for Cloud Apps (MCAS)"),
+    # Identity
+    ("ACD", "MCS"): ("identity/active-directory",                "Microsoft",       "Active Directory / Windows Security"),
+    ("DFI", "MCS"): ("identity/defender-for-identity",           "Microsoft",       "Defender for Identity (MDI)"),
+    ("IDP", "MCS"): ("identity/azure-ad-identity-protection",    "Microsoft",       "Entra ID Identity Protection"),
+    # EDR / XDR
+    ("EDR", "CRW"): ("edr/crowdstrike",                          "CrowdStrike",     "Falcon"),
+    ("EDR", "MCS"): ("edr/microsoft-defender",                   "Microsoft",       "Defender for Endpoint"),
+    ("MDE", "MCS"): ("edr/microsoft-defender",                   "Microsoft",       "Defender for Endpoint"),
+    ("MCS", "EDR"): ("edr/microsoft-defender",                   "Microsoft",       "Defender for Endpoint"),
+    ("SRW", "MCS"): ("edr/microsoft-defender",                   "Microsoft",       "Defender for Endpoint (Sysmon-equivalent)"),
+    ("XDR", "MCS"): ("xdr/microsoft-defender-xdr",               "Microsoft",       "Defender XDR"),
+    # Email
+    ("EML", "CSC"): ("email-security/cisco-esa",                 "Cisco",           "Email Security Appliance"),
+    ("DFO", "MCS"): ("email-security/defender-for-office-365",   "Microsoft",       "Defender for Office 365"),
+    # Microsoft 365 / Office Activity
+    ("365", "MCS"): ("cloud/microsoft-365",                      "Microsoft",       "Microsoft 365 / Office Activity"),
+    ("M365", "MCS"): ("cloud/microsoft-365",                     "Microsoft",       "Microsoft 365 / Office Activity"),
+    # Database
+    ("SQL", "MCS"): ("database/azure-sql",                       "Microsoft",       "Azure SQL / SQL Audit"),
+    # Network
+    ("ROT", "CSC"): ("network/cisco-router",                     "Cisco",           "IOS Router"),
+    ("CGW", "CTX"): ("network/citrix-gateway",                   "Citrix",          "NetScaler / Gateway"),
+    ("SLG", "GDC"): ("network/syslog-generic",                   "Generico",        "Syslog (Generic Data Collector)"),
+    # Web gateway
+    ("SWG", "FCP"): ("web-gateway/forcepoint",                   "Forcepoint",      "Cloud Security Gateway"),
+    # Analytics
+    ("UEB", "MCS"): ("analytics/sentinel-ueba",                  "Microsoft",       "Sentinel UEBA"),
+    ("COR", "MCS"): ("analytics/correlation-custom",             "Microsoft",       "Correlacao Customizada"),
 }
 
-# Heuristica fallback por conteudo da query
+# Heuristica fallback por conteudo da query (ordem importa: especifico antes do generico)
 HEURISTIC_PRODUCT = [
-    (re.compile(r"\bCrowdStrikeFalconEventStream\b", re.I),  ("edr/crowdstrike",             "CrowdStrike",  "Falcon")),
-    (re.compile(r"\bAzureActivity\b",                re.I),  ("cloud/azure",                 "Microsoft",    "Azure Activity")),
-    (re.compile(r"\bSigninLogs\b|\bAADSignInEvents\b", re.I),("cloud/azure-ad",              "Microsoft",    "Entra ID (Azure AD)")),
-    (re.compile(r"\bOfficeActivity\b",               re.I),  ("cloud/microsoft-365",         "Microsoft",    "Microsoft 365 / Office Activity")),
-    (re.compile(r"PAN-?OS",                          re.I),  ("firewall/palo-alto",          "Palo Alto",    "PAN-OS")),
-    (re.compile(r"Forcepoint",                       re.I),  ("web-gateway/forcepoint",      "Forcepoint",   "Cloud Security Gateway")),
-    (re.compile(r"FTNTFGT|Fortinet|FortiGate",       re.I),  ("firewall/fortinet",           "Fortinet",     "FortiGate")),
-    (re.compile(r"CiscoSegEvent|ESA_CONSOLIDATED",   re.I),  ("email-security/cisco-esa",    "Cisco",        "Email Security Appliance")),
-    (re.compile(r"Citrix|Netscaler",                 re.I),  ("network/citrix-gateway",      "Citrix",       "NetScaler / Gateway")),
-    (re.compile(r"\bSecurityEvent\b",                re.I),  ("identity/active-directory",   "Microsoft",    "Active Directory / Windows Security")),
-    (re.compile(r"\bSyslog\b",                       re.I),  ("network/syslog-generic",      "Generico",     "Syslog")),
-    (re.compile(r"\bHeartbeat\b",                    re.I),  ("monitoring/heartbeat",        "Microsoft",    "Sentinel Heartbeat")),
-    (re.compile(r"Exchange|OABVirtualDirectory",     re.I),  ("email-security/microsoft-exchange", "Microsoft", "Exchange Server")),
+    # EDR / XDR especificos
+    (re.compile(r"\bCrowdStrikeFalconEventStream\b", re.I),  ("edr/crowdstrike",                       "CrowdStrike",  "Falcon")),
+    (re.compile(r"\bDeviceProcessEvents\b|\bDeviceNetworkEvents\b|\bDeviceFileEvents\b|\bDeviceRegistryEvents\b|\bDeviceLogonEvents\b", re.I),
+                                                              ("edr/microsoft-defender",                "Microsoft",    "Defender for Endpoint")),
+    (re.compile(r"\bAlertEvidence\b|\bDeviceInfo\b",   re.I),  ("xdr/microsoft-defender-xdr",            "Microsoft",    "Defender XDR")),
+    # Email / O365
+    (re.compile(r"\bEmailEvents\b|\bEmailUrlInfo\b|\bEmailAttachmentInfo\b|\bEmailPostDeliveryEvents\b", re.I),
+                                                              ("email-security/defender-for-office-365","Microsoft",    "Defender for Office 365")),
+    (re.compile(r"\bOfficeActivity\b",               re.I),   ("cloud/microsoft-365",                   "Microsoft",    "Microsoft 365 / Office Activity")),
+    (re.compile(r"CiscoSegEvent|ESA_CONSOLIDATED",   re.I),   ("email-security/cisco-esa",              "Cisco",        "Email Security Appliance")),
+    (re.compile(r"Exchange|OABVirtualDirectory|MailItemsAccessed", re.I),
+                                                              ("email-security/microsoft-exchange",     "Microsoft",    "Exchange Server")),
+    # Identity
+    (re.compile(r"\bIdentityLogonEvents\b|\bIdentityQueryEvents\b|\bIdentityDirectoryEvents\b", re.I),
+                                                              ("identity/defender-for-identity",        "Microsoft",    "Defender for Identity (MDI)")),
+    (re.compile(r"\bSigninLogs\b|\bAADSignInEvents\b|\bAADNonInteractiveUserSignInLogs\b|\bAuditLogs\b", re.I),
+                                                              ("cloud/azure-ad",                        "Microsoft",    "Entra ID (Azure AD)")),
+    (re.compile(r"\bIdentityProtection|RiskyUsers?|RiskDetections?", re.I),
+                                                              ("identity/azure-ad-identity-protection", "Microsoft",    "Entra Identity Protection")),
+    # Cloud
+    (re.compile(r"\bAzureActivity\b",                re.I),   ("cloud/azure",                           "Microsoft",    "Azure Activity")),
+    (re.compile(r"\bAzureDiagnostics\b",             re.I),   ("cloud/azure",                           "Microsoft",    "Azure Diagnostics")),
+    (re.compile(r"\bOrcaAlerts_CL\b",                re.I),   ("cloud/orca-security",                   "Orca Security","Orca Cloud Security")),
+    (re.compile(r"McasShadowItReporting|MCAS|CloudAppEvents", re.I),
+                                                              ("cloud/defender-for-cloud-apps",         "Microsoft",    "Defender for Cloud Apps (MCAS)")),
+    # WAF
+    (re.compile(r"\bAWSCloudTrail\b.*WAF|AWS.*\bWAF\b", re.I),("web-application-firewall/aws-waf",      "Amazon Web Services", "AWS WAF")),
+    (re.compile(r"Imperva|ImpervaWAFCloud", re.I),            ("web-application-firewall/imperva",      "Imperva",      "Imperva WAF")),
+    # Database
+    (re.compile(r"\bSQLSecurityAuditEvents\b|\bAzureSQL\b", re.I),
+                                                              ("database/azure-sql",                    "Microsoft",    "Azure SQL")),
+    # Network / Firewall
+    (re.compile(r"PAN-?OS",                          re.I),   ("firewall/palo-alto",                    "Palo Alto",    "PAN-OS")),
+    (re.compile(r"Forcepoint",                       re.I),   ("web-gateway/forcepoint",                "Forcepoint",   "Cloud Security Gateway")),
+    (re.compile(r"FTNTFGT|Fortinet|FortiGate",       re.I),   ("firewall/fortinet",                     "Fortinet",     "FortiGate")),
+    (re.compile(r"Citrix|Netscaler",                 re.I),   ("network/citrix-gateway",                "Citrix",       "NetScaler / Gateway")),
+    # UEBA / generico
+    (re.compile(r"\bBehaviorAnalytics\b|\bUEBA\b",   re.I),   ("analytics/sentinel-ueba",               "Microsoft",    "Sentinel UEBA")),
+    (re.compile(r"\bSecurityAlert\b",                re.I),   ("analytics/correlation-custom",          "Microsoft",    "SecurityAlert Aggregation")),
+    (re.compile(r"\bSecurityEvent\b|\bWindowsEvent\b", re.I), ("identity/active-directory",             "Microsoft",    "Active Directory / Windows Security")),
+    (re.compile(r"\bSyslog\b",                       re.I),   ("network/syslog-generic",                "Generico",     "Syslog")),
+    (re.compile(r"\bHeartbeat\b",                    re.I),   ("monitoring/heartbeat",                  "Microsoft",    "Sentinel Heartbeat")),
+    (re.compile(r"\bThreatIntelligenceIndicator\b",  re.I),   ("analytics/correlation-custom",          "Microsoft",    "Threat Intelligence Correlacao")),
 ]
 
 PROVIDER_FALLBACK = ("misc/uncategorized", "Diversos", "Diversos")
@@ -67,6 +126,16 @@ CLIENT_TOKENS = [
     "COPEL", "copel", "SEFAZ", "sefaz",
     "CONTAS MEDICAS", "Contas Medicas",
     "Logicalis", "LATAM Logicalis",
+    # Cliente Brasilseg / BB Mapfre (export 2026-05)
+    "brasilseg", "Brasilseg", "BRASILSEG",
+    "brasilsegcorp", "BrasilsegCorp",
+    "BBMapfre", "BB Mapfre", "bbmapfre", "BBMAPFRE",
+    "mapfre", "Mapfre", "MAPFRE",
+    "bbseg", "BBSeg", "BBSEG",
+    # Site SharePoint interno do SOC (vaza contexto do cliente)
+    "BR-OS-SOC-Cyber", "BR-OS-SOC",
+    # Alianca do Brasil (relacionado BB Mapfre)
+    "Alianca do Brasil", "Alianca-do-Brasil", "aliancadobrasil",
 ]
 
 # Substituicoes especificas (regex compiladas + replacement)
@@ -82,8 +151,29 @@ SENSITIVE_PATTERNS = [
     (re.compile(r"\b[a-zA-Z0-9_-]*fesp[a-zA-Z0-9_-]*\.(corp|coop|com)(?:\.br)?\b", re.I), "<DOMINIO_INTERNO>"),
     (re.compile(r"\b[a-z0-9-]+\.iphmx\.com\b", re.I), "<HOSTNAME_ESA>"),
     (re.compile(r"\b[a-z0-9-]+\.hc\d+-\d+\.iphmx\.com\b", re.I), "<HOSTNAME_ESA>"),
-    # Hostnames internos no padrao UNI* (case-insensitive) / esa1/esa2
-    (re.compile(r"\bUNI[A-Z0-9]{2,}\d*\b", re.I), "<HOSTNAME_INTERNO>"),
+    # Dominios cliente Brasilseg / BB Mapfre (export 2026-05) - antes do regex generico de email
+    (re.compile(r"\bbrasilsegcorp\.onmicrosoft\.com\b", re.I), "<TENANT_DOMINIO>"),
+    (re.compile(r"\bbrasilsegcorp\.sharepoint\.com\b", re.I), "<SHAREPOINT_INTERNO>"),
+    (re.compile(r"\bbrasilseg\.com\.br\b", re.I), "<DOMINIO_INTERNO>"),
+    (re.compile(r"\bbrasilseg\.corp\b", re.I), "<DOMINIO_INTERNO>"),
+    (re.compile(r"\bbrasilseg\.internal\b", re.I), "<DOMINIO_INTERNO>"),
+    (re.compile(r"\bbbmapfre\.corp\b", re.I), "<DOMINIO_INTERNO>"),
+    (re.compile(r"\bbbmapfre\.com\.br\b", re.I), "<DOMINIO_INTERNO>"),
+    (re.compile(r"\bmapfre\.com\.br\b", re.I), "<DOMINIO_INTERNO>"),
+    (re.compile(r"\baliancadobrasil\.com\.br\b", re.I), "<DOMINIO_INTERNO>"),
+    (re.compile(r"\bcld\.brasilseg[a-z.]*\b", re.I), "<HOSTNAME_INTERNO>"),
+    # URL encoded variants (e.g., 2fbrasilseg quando aparecem em URLs codificadas)
+    (re.compile(r"%?2f?brasilseg(?:corp)?", re.I), "<CLIENTE_URL_ENCODED>"),
+    # IDs de tickets internos (ServiceNow / ITSM)
+    (re.compile(r"\bRITM\d{6,}\b", re.I), "<TICKET_ID>"),
+    (re.compile(r"\bINC\d{6,}\b", re.I), "<TICKET_ID>"),
+    (re.compile(r"\bCHG\d{6,}\b", re.I), "<TICKET_ID>"),
+    # Hostnames de maquinas internos com sufixo de dominio cliente (ex: SISAB220.aliancadobrasil.com.br)
+    (re.compile(r"\b[A-Z0-9][A-Z0-9_-]{2,}\.<DOMINIO_INTERNO>\b", re.I), "<HOSTNAME_INTERNO>"),
+    # Hostnames internos no padrao UNI* (case-SENSITIVE para nao colidir com 'union' do KQL)
+    # Aceita apenas formato ALL-CAPS terminando em digitos (ex: UNIRX01, UNIWBS02) ou com hifen/sufixo
+    (re.compile(r"\bUNI[A-Z]{2,}\d+\b"), "<HOSTNAME_INTERNO>"),
+    (re.compile(r"\bUNI[A-Z]{2,}-\d+\b"), "<HOSTNAME_INTERNO>"),
     (re.compile(r"\besa\d+\.[a-zA-Z0-9.-]+\b", re.I), "<HOSTNAME_ESA>"),
     # E-mails especificos -> anonimo (mantem estrutura). Inclui caso em que so o dominio ja foi anonimizado.
     (re.compile(r"\b[a-zA-Z0-9._%+-]+@<[A-Z_]+>"),                       "<USUARIO@DOMINIO>"),
@@ -91,6 +181,9 @@ SENSITIVE_PATTERNS = [
     # Watchlist / nome de regra com token de cliente embutido
     (re.compile(r"\b\w*fesp\w*\b", re.I),                                "<TOKEN_CLIENTE>"),
     (re.compile(r"\b\w*logicalis\w*\b", re.I),                           "<TOKEN_CLIENTE>"),
+    (re.compile(r"\b\w*brasilseg\w*\b", re.I),                           "<TOKEN_CLIENTE>"),
+    (re.compile(r"\bBB\s*Mapfre\w*\b", re.I),                            "<TOKEN_CLIENTE>"),
+    (re.compile(r"\bBR[-_]OS[-_]SOC(?:[-_][A-Za-z0-9]+)*\b", re.I),      "<SITE_SOC_INTERNO>"),
     # Domínios de aplicacao especificos / saas externos identificaveis
     (re.compile(r"\bapp\.nama\.ai\b", re.I), "<URL_APLICACAO_EXTERNA>"),
     (re.compile(r"\bfcamara\.com\b", re.I), "<DOMINIO_EXTERNO>"),
@@ -176,9 +269,9 @@ def fix_encoding(text: str) -> str:
 # 3. CLASSIFICACAO DE PROVIDER
 # ============================================================
 
-CODE_RX = re.compile(r"^(?:HML[-_]?|HB[-_]?)*BR[-_]?\d+[-_]?([A-Z]+)\s*[-_]\s*([A-Z]+)[-_]", re.I)
+CODE_RX = re.compile(r"^(?:AUTO\s+DISABLED\s+|HML[-_]?|HB[-_]?)*BR[-_]?\d+[-_]?([A-Z0-9]+)\s*[-_]\s*([A-Z]+)[-_]", re.I)
 # Tolera tambem HML sem BR (regras de homologacao)
-ALT_CODE_RX = re.compile(r"^(?:HML[-_]?)+\d+[-_]([A-Z]+)\s*[-_]\s*([A-Z]+)[-_]", re.I)
+ALT_CODE_RX = re.compile(r"^(?:AUTO\s+DISABLED\s+|HML[-_]?)+\d+[-_]([A-Z0-9]+)\s*[-_]\s*([A-Z]+)[-_]", re.I)
 
 
 def classify(display_name: str, query: str) -> tuple[str, str, str]:
@@ -301,22 +394,34 @@ KEYWORD_TITLES = [
 ]
 
 PROVIDER_PREFIX = {
-    "firewall/palo-alto":           "[Palo Alto]",
-    "firewall/cisco-asa":           "[Cisco ASA]",
-    "firewall/fortinet":            "[FortiGate]",
-    "cloud/azure":                  "[Azure]",
-    "cloud/azure-ad":               "[Entra ID]",
-    "cloud/microsoft-365":          "[Microsoft 365]",
-    "identity/active-directory":    "[AD / Windows]",
-    "edr/crowdstrike":              "[CrowdStrike]",
-    "email-security/cisco-esa":     "[Cisco ESA]",
-    "email-security/microsoft-exchange": "[Exchange]",
-    "network/cisco-router":         "[Cisco Router]",
-    "network/citrix-gateway":       "[Citrix Gateway]",
-    "web-gateway/forcepoint":       "[Forcepoint SWG]",
-    "monitoring/heartbeat":         "[Heartbeat]",
-    "network/syslog-generic":       "[Syslog]",
-    "misc/uncategorized":           "[Generico]",
+    "firewall/palo-alto":                       "[Palo Alto]",
+    "firewall/cisco-asa":                       "[Cisco ASA]",
+    "firewall/fortinet":                        "[FortiGate]",
+    "web-application-firewall/aws-waf":         "[AWS WAF]",
+    "web-application-firewall/imperva":         "[Imperva WAF]",
+    "cloud/azure":                              "[Azure]",
+    "cloud/azure-ad":                           "[Entra ID]",
+    "cloud/microsoft-365":                      "[Microsoft 365]",
+    "cloud/orca-security":                      "[Orca Security]",
+    "cloud/defender-for-cloud-apps":            "[Defender MCAS]",
+    "identity/active-directory":                "[AD / Windows]",
+    "identity/defender-for-identity":           "[Defender for Identity]",
+    "identity/azure-ad-identity-protection":    "[Entra Identity Protection]",
+    "edr/crowdstrike":                          "[CrowdStrike]",
+    "edr/microsoft-defender":                   "[Defender Endpoint]",
+    "xdr/microsoft-defender-xdr":               "[Defender XDR]",
+    "email-security/cisco-esa":                 "[Cisco ESA]",
+    "email-security/defender-for-office-365":   "[Defender O365]",
+    "email-security/microsoft-exchange":        "[Exchange]",
+    "database/azure-sql":                       "[Azure SQL]",
+    "network/cisco-router":                     "[Cisco Router]",
+    "network/citrix-gateway":                   "[Citrix Gateway]",
+    "network/syslog-generic":                   "[Syslog]",
+    "web-gateway/forcepoint":                   "[Forcepoint SWG]",
+    "monitoring/heartbeat":                     "[Heartbeat]",
+    "analytics/sentinel-ueba":                  "[Sentinel UEBA]",
+    "analytics/correlation-custom":             "[Correlacao]",
+    "misc/uncategorized":                       "[Generico]",
 }
 
 
@@ -582,22 +687,34 @@ def slugify(text: str) -> str:
 # ============================================================
 
 LOGSOURCE_BY_PROVIDER = {
-    "firewall/palo-alto":          {"product": "paloalto", "service": "panos"},
-    "firewall/cisco-asa":          {"product": "cisco",     "service": "asa"},
-    "firewall/fortinet":           {"product": "fortinet",  "service": "fortigate"},
-    "cloud/azure":                 {"product": "azure",     "service": "activitylogs"},
-    "cloud/azure-ad":              {"product": "azure",     "service": "signinlogs"},
-    "cloud/microsoft-365":         {"product": "m365",      "service": "officeactivity"},
-    "identity/active-directory":   {"product": "windows",   "service": "security"},
-    "edr/crowdstrike":             {"product": "crowdstrike","service": "falcon"},
-    "email-security/cisco-esa":    {"product": "cisco",     "service": "esa"},
-    "email-security/microsoft-exchange": {"product": "exchange", "service": "exchange"},
-    "network/cisco-router":        {"product": "cisco",     "service": "ios"},
-    "network/citrix-gateway":      {"product": "citrix",    "service": "netscaler"},
-    "web-gateway/forcepoint":      {"product": "forcepoint","service": "swg"},
-    "monitoring/heartbeat":        {"product": "azure",     "service": "sentinel-heartbeat"},
-    "network/syslog-generic":      {"product": "linux",     "service": "syslog"},
-    "misc/uncategorized":          {"product": "generic",   "service": "generic"},
+    "firewall/palo-alto":                          {"product": "paloalto",    "service": "panos"},
+    "firewall/cisco-asa":                          {"product": "cisco",       "service": "asa"},
+    "firewall/fortinet":                           {"product": "fortinet",    "service": "fortigate"},
+    "web-application-firewall/aws-waf":            {"product": "aws",         "service": "waf"},
+    "web-application-firewall/imperva":            {"product": "imperva",     "service": "waf"},
+    "cloud/azure":                                 {"product": "azure",       "service": "activitylogs"},
+    "cloud/azure-ad":                              {"product": "azure",       "service": "signinlogs"},
+    "cloud/microsoft-365":                         {"product": "m365",        "service": "officeactivity"},
+    "cloud/orca-security":                         {"product": "orca",        "service": "alerts"},
+    "cloud/defender-for-cloud-apps":               {"product": "m365",        "service": "mcas"},
+    "identity/active-directory":                   {"product": "windows",     "service": "security"},
+    "identity/defender-for-identity":              {"product": "azure",       "service": "defender-for-identity"},
+    "identity/azure-ad-identity-protection":       {"product": "azure",       "service": "identity-protection"},
+    "edr/crowdstrike":                             {"product": "crowdstrike", "service": "falcon"},
+    "edr/microsoft-defender":                      {"product": "windows",     "service": "defender-endpoint"},
+    "xdr/microsoft-defender-xdr":                  {"product": "m365",        "service": "defender-xdr"},
+    "email-security/cisco-esa":                    {"product": "cisco",       "service": "esa"},
+    "email-security/defender-for-office-365":      {"product": "m365",        "service": "defender-office"},
+    "email-security/microsoft-exchange":           {"product": "exchange",    "service": "exchange"},
+    "database/azure-sql":                          {"product": "azure",       "service": "sql"},
+    "network/cisco-router":                        {"product": "cisco",       "service": "ios"},
+    "network/citrix-gateway":                      {"product": "citrix",      "service": "netscaler"},
+    "network/syslog-generic":                      {"product": "linux",       "service": "syslog"},
+    "web-gateway/forcepoint":                      {"product": "forcepoint",  "service": "swg"},
+    "monitoring/heartbeat":                        {"product": "azure",       "service": "sentinel-heartbeat"},
+    "analytics/sentinel-ueba":                     {"product": "azure",       "service": "sentinel-ueba"},
+    "analytics/correlation-custom":                {"product": "azure",       "service": "sentinel-custom"},
+    "misc/uncategorized":                          {"product": "generic",     "service": "generic"},
 }
 
 TACTIC_TO_SIGMA_TAG = {
@@ -721,9 +838,20 @@ def build_kql_file(meta: dict) -> str:
 # 9. MAIN
 # ============================================================
 
-def process(input_json: Path, output_root: Path) -> dict:
-    raw = input_json.read_text(encoding="utf-8")
-    data = json.loads(raw)
+def process(input_jsons: list[Path], output_root: Path) -> dict:
+    # Combina N exports em uma unica lista, deduplicando por UUID
+    seen_uuid: set[str] = set()
+    data: list[dict] = []
+    for ij in input_jsons:
+        raw = ij.read_text(encoding="utf-8")
+        loaded = json.loads(raw)
+        for r in loaded:
+            uid = r.get("name") or json.dumps(r.get("properties", {}), sort_keys=True)[:50]
+            if uid in seen_uuid:
+                continue
+            seen_uuid.add(uid)
+            data.append(r)
+    print(f"  Total apos deduplicacao por UUID: {len(data)} regras (de {sum(len(json.loads(p.read_text(encoding='utf-8'))) for p in input_jsons)} brutas)")
 
     stats = {"total": 0, "by_provider": {}}
     seen_slugs: set[str] = set()
@@ -802,14 +930,15 @@ def process(input_json: Path, output_root: Path) -> dict:
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
-        print("Uso: python process_sentinel.py <Scheduled.json> <pasta-rules>")
+        print("Uso: python process_sentinel.py <Scheduled.json> [<Scheduled2.json> ...] <pasta-rules>")
         sys.exit(1)
 
-    inp = Path(sys.argv[1])
-    out = Path(sys.argv[2])
+    inputs = [Path(a) for a in sys.argv[1:-1]]
+    out = Path(sys.argv[-1])
     out.mkdir(parents=True, exist_ok=True)
 
-    result = process(inp, out)
+    print(f"Inputs: {[str(p) for p in inputs]}")
+    result = process(inputs, out)
     print(f"\nProcessamento concluido: {result['total']} regras geradas\n")
     print("Distribuicao por provider:")
     for k, v in sorted(result["by_provider"].items()):

@@ -1,0 +1,31 @@
+// ============================================================
+// [Defender Endpoint] Evasao de Defesa - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// This consulta Detecta potentially malicioso tentativas at DLL Side-Loading, onde adversaries place malicioso.dll files in trusted directories (C:\Temp, C:\Windows\Temp, C:\ProgramData, etc.) to executed by legitimate applications. consulta focuses on processes initiated by known executables (trustedapp.exe, legitapp.exe) and Identifica executions from suspeito directories with.dll references. This behavior e indicative de tentativas to evadir defesas by exploiting trusted application paths. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint (Sysmon-equivalent)
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion
+// MITRE Techniques:   T1574
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  evasao-de-defesa-comportamento-anomalo-8.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityEvent
+| where EventID == 4688  // Evento de criação de processo
+| where NewProcessName endswith ".exe"
+| extend FolderPath = extract(@'^(.*\\)', 1, CommandLine)  // Extrai o caminho do diretório do CommandLine
+| extend SuspiciousDirectory = 
+    iff(FolderPath has_any ("C:\\Temp", "C:\\Windows\\Temp", "C:\\Users\\Public\\", "C:\\ProgramData\\") and CommandLine has ".dll", "True", "False")
+| where SuspiciousDirectory == "True"
+| extend IsKnownExecutable = iff(NewProcessName has_any ("wevtutil.exe"), "True", "False")  // Ajuste para incluir aplicativos confiáveis do ambiente
+| where IsKnownExecutable == "False"
+| summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, FolderPath, IsKnownExecutable, SubjectAccount
+| order by LastSeen desc
+| limit 50

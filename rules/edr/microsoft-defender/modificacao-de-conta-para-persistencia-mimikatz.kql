@@ -1,0 +1,35 @@
+// ============================================================
+// [Defender Endpoint] Modificacao de Conta para Persistencia - Mimikatz
+// ============================================================
+//
+// Descricao:
+// use case Detecta when a command to decript passwords e used on environment. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         High
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1098
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  modificacao-de-conta-para-persistencia-mimikatz.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+union isfuzzy=true DeviceProcessEvents, DeviceEvents
+| where TimeGenerated >= ago(1h)
+| where InitiatingProcessCommandLine has_any ("Get-MSSQLLinkPasswords", "mimikatz.exe", "gsecdump.exe", "Invoke-Mimikatz", "Invoke-DumpCreds", "QuarksPwDump", "Procdump.exe", "rubeus.exe")
+| extend DecryptTool = case(
+    InitiatingProcessCommandLine has "Get-MSSQLLinkPasswords", "MSSQL Password Decryption",
+    InitiatingProcessCommandLine has "mimikatz.exe", "Mimikatz",
+    InitiatingProcessCommandLine has "gsecdump.exe", "gsecdump",
+    InitiatingProcessCommandLine has "Invoke-Mimikatz", "Invoke-Mimikatz",
+    InitiatingProcessCommandLine has "Invoke-DumpCreds", "Invoke-DumpCreds",
+    InitiatingProcessCommandLine has "QuarksPwDump", "QuarksPwDump",
+    InitiatingProcessCommandLine has "Procdump.exe", "Procdump LSASS Dump",
+    InitiatingProcessCommandLine has "rubeus.exe", "Rubeus Kerberos Ticket Extraction",
+    "Unknown"
+)
+| project TimeGenerated, DeviceName, InitiatingProcessAccountName, InitiatingProcessCommandLine, InitiatingProcessFolderPath, InitiatingProcessFileName, DecryptTool
+| order by TimeGenerated desc

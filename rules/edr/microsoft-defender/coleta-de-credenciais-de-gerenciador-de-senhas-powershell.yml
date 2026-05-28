@@ -1,0 +1,42 @@
+title: "[Defender Endpoint] Coleta de Credenciais de Gerenciador de Senhas - PowerShell"
+id: 4d3f683e-2ed1-44b8-bb66-f7037b672086
+status: experimental
+description: |
+  This consulta Monitora activities that indicate an tentativas to extract credentials stored in browsers como Chrome, Firefox and Edge. Adversaries can use malicioso tools or commands to access sensitive files related to login data (como Login Data and Local State) that stored locally. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/08
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.t1555
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de tentativa de acesso a credenciais armazenadas em navegadores
+  DeviceProcessEvents
+  | where InitiatingProcessFileName in ("powershell.exe", "cmd.exe", "python.exe", "chrome.exe", "firefox.exe", "msedge.exe")
+  | where InitiatingProcessCommandLine has_any ("Local State", "Login Data", "PasswordVault", "Password Manager")
+  | extend IsSuspiciousTool = iff(FileName in ("lsass.exe", "mimikatz.exe", "procmon.exe"), true, false)
+  | project TimeGenerated, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessAccountName, FolderPath, IsSuspiciousTool
+  | order by TimeGenerated desc

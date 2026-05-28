@@ -1,0 +1,69 @@
+title: "[AWS WAF] Comunicacao C2 via Protocolo de Aplicacao"
+id: 6c4a6462-4860-4ce9-a653-9da5ce53132a
+status: experimental
+description: |
+  Malware authors sometimes hardcode user agent string values when writing network comunicacao component de their malware. Malformed user agents can an indication de tal malware. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.command_and_control
+  - attack.defense_evasion
+  - attack.discovery
+  - attack.t1189
+  - attack.t0872
+  - attack.t1071
+  - attack.t1033
+logsource:
+  product: aws
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'aws'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Amazon Web Services | Produto: AWS WAF
+# --------------------------------------------------------------
+kql: |
+  let malicious_useragent = materialize ((externaldata(malicious_ua: string ) [@"https://raw.githubusercontent.com/mitchellkrogza/nginx-ultimate-bad-bot-blocker/refs/heads/master/_generator_lists/bad-user-agents.list"] with (format="txt"))
+  | project malicious_ua
+  | summarize by malicious_ua);
+  let ExceptionList = dynamic([
+  @""
+  ]);
+  let IOC_CSIRT = (
+  ThreatIntelligenceIndicator
+  | where isnotempty(NetworkIP)
+  | summarize by NetworkIP);
+  AWS_WAF_LOGS_CL
+  | extend UserAgent = extract(@'(?i)"name":(?i)"user-agent",(?i)"value":"([^"]*)"',1,tostring(httpRequest_headers_s))
+  | where isnotempty(UserAgent)
+  | where action_s != "BLOCK"
+  | where UserAgent  has_any ("Burp","Kali", "(){") or UserAgent matches regex @"MSIE\s?;" or UserAgent matches regex @"MSIE(?:\d|.{1,5}?\d\s;)" or UserAgent in~ (malicious_useragent)
+  | extend ClientIP = httpRequest_clientIp_s
+  | where isnotempty(tostring(ClientIP))
+  | where ClientIP  !in (ExceptionList)
+  | extend Action = action_s
+  | summarize FirstEvent = min(TimeGenerated), LastEvent = max(TimeGenerated), makeset(httpRequest_uri_s), makeset(httpRequest_httpMethod_s), Request=count() by tostring(ClientIP), tostring(UserAgent), tostring(Action)
+  | where Request > 1
+  | join kind=inner(
+      KongEvents_CL
+      | where response_status_d == 200)
+  on $left.ClientIP == $right.client_ip_s
+  | extend IoC_in_MISP_CSIRT = iff((ClientIP in (IOC_CSIRT)),"Yes","Not watched")
+  | summarize count() by ClientIP,UserAgent,Action,FirstEvent,LastEvent, tostring(Http_Uri = set_httpRequest_uri_s), RequestURL = request_url_s, Environment = environment_s, StatusCode = response_status_d, RequestMethod = request_method_s, RequestPath = request_path_s,IoC_in_MISP_CSIRT
+  | where count_> 10

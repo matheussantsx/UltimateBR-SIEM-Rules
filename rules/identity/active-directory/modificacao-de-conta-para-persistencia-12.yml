@@ -1,0 +1,52 @@
+title: "[AD / Windows] Modificacao de Conta para Persistencia"
+id: 1913ebb5-8393-4642-8de2-19356cf0eeae
+status: experimental
+description: |
+  Persistent Password Reset tentativas. Monitora quando mais de 5 password reset tentativas occur in a one-minute time period. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/12/09
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent 
+  | where EventID == 4723
+  | where AccountType == "User"
+  | extend EvData = parse_xml(EventData)
+  | extend EventDetail = EvData.EventData.Data
+  | extend TargetUserName = EventDetail.[0].["#text"]
+  | extend AdminAccount = SubjectUserName
+  | extend ObjClass = EventDetail.[10].["#text"]
+  | where SubjectAccount == TargetAccount
+  | where ObjClass != "computer"
+  | summarize FisrtEvent = min(TimeGenerated), LastEvent = max(TimeGenerated),dcount(TimeGenerated),CountEvents= count() by UserAccount=AdminAccount,Activity,bin(TimeGenerated,1m)
+  | join kind=leftouter IdentityInfo on $left.UserAccount == $right.AccountName
+  | extend UserAccountDepartment =  Department
+  | join kind=leftouter (DeviceLogonEvents
+  | where ActionType == "LogonAttempted") on $left.UserAccount == $right.AccountName
+  | summarize LIstDevices=make_set(DeviceName) by FisrtEvent,LastEvent,UserAccount,UserAccountDepartment,Activity,CountEvents
+  | where CountEvents > 5

@@ -1,0 +1,48 @@
+title: "[Imperva WAF] Execucao via Binario Assinado (LOLBin) - Geolocalizacao Anomala"
+id: c0f5cf6a-4ffc-41e0-b40f-c8e77ed9f539
+status: experimental
+description: |
+  Multiple requests from a single IPs with ClientAPP type Bot - Detecta concurrent conexoes de IPs with Bot-type applications permitidos pelo Firewall in WAF imperva. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/11/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.persistence
+  - attack.t1205
+  - attack.t1218
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 30 minuto(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: Medium
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  let IOC_CSIRT = (
+  ThreatIntelligenceIndicator
+  | where isnotempty(NetworkIP)
+  | summarize by NetworkIP);
+  ImpervaWAFCloud
+  | where QueryString contains @'admin' and QueryString !contains @"type\=js3&sn\"
+  | where not(ipv4_is_private(SrcIpAddr)) and SrcIpAddr !in ('0.0.0.0', '127.0.0.1') and DvcAction has "REQ_PASSED" and ClientApp contains "Bot"
+  | extend IoC_in_MISP_CSIRT = iff((SrcIpAddr in (IOC_CSIRT)),"Yes","Not watched")
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Total_connections = count() by SrcIpAddr,TimeGenerated, EventProduct,DvcAction,NetworkApplicationProtocol,ClientApp, Country, City, HttpStatusCode,AccountName,HttpRequestMethod,DstIpAddr,DstDomainHostname,DstPortNumber,QueryString,IoC_in_MISP_CSIRT
+  |project-reorder TimeGenerated,EventProduct,SrcIpAddr,NetworkApplicationProtocol,DvcAction,Country,City,ClientApp,DstIpAddr,DstPortNumber,DstDomainHostname,QueryString
+  | where Total_connections > 5

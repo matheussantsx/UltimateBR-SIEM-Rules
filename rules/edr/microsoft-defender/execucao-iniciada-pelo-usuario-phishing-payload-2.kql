@@ -1,0 +1,81 @@
+// ============================================================
+// [Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload)
+// ============================================================
+//
+// Descricao:
+// Monitora threat detections from Microsoft Defender for Endpoint. It Identifica potential malicioso files that have been Detecta but not remediated on devices within last hour. rule filters out cancelled actions and excludes Microsoft Defender’s internal scanning processes (e.g., msmpeng.exe). This Detecta focuses on ensuring threats Identifica even when remediation has falho or has not yet occurred, enabling swift action to mitigate potential risks. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1204, T1203, T1059
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+//Defender Threat Monitoring for Sentinel
+let TimeWindow = 1h;
+// Step 1: Identify threats with successful remediation
+let TrueRemediationData = 
+    AVThreatDetected
+    | where TimeGenerated >= ago(TimeWindow)
+    | where ActionType !contains "Cancelled"
+    | where WasRemediated == "true"
+    | summarize by DeviceId, ThreatHash;
+// Step 2: Gather threats without successful remediation and exclude any previously remediated events
+let AVThreatData = 
+    AVThreatDetected
+    | where TimeGenerated >= ago(TimeWindow)
+    | where ActionType !contains "Cancelled"
+    | where isempty(WasRemediated) or WasRemediated == "false"
+    | where InitiatingProcessFileName !contains "msmpeng.exe"
+    | join kind=anti TrueRemediationData on DeviceId, ThreatHash
+    | project 
+        TimeGenerated,
+        DeviceId,
+        DeviceName,
+        FolderPath,
+        FileName,
+        tostring(ThreatName),
+        ThreatHash,
+        ActionType,
+        tostring(WasRemediated),
+        InitiatingProcessAccountName,
+        InitiatingProcessFileName,
+        tostring(ReportSource),
+        InitiatingProcessAccountSid;
+// Step 3: Get recent logon events that are within 5 minutes of each AVThreatData event for tighter correlation
+let LogonData = 
+    DeviceLogonEvents
+    | where TimeGenerated >= ago(TimeWindow)
+    | where not(AccountName has_any ("$"))  // Exclude system accounts
+    | project 
+        LogonTime = TimeGenerated,
+        AccountName,
+        AccountSid,
+        DeviceName;
+// Step 4: Correlate AV threat data with logon data, limiting to logon events within ±5 minutes of each AV threat event
+AVThreatData
+| join kind=inner (LogonData | project AccountName, AccountSid, DeviceName, LogonTime) 
+    on $left.InitiatingProcessAccountSid == $right.AccountSid and $left.DeviceName == $right.DeviceName
+| where abs(datetime_diff('minute', TimeGenerated, LogonTime)) <= 5  // Limit to logon events within 5 minutes
+| project
+    TimeGenerated,
+    DeviceId,
+    DeviceName,
+    FolderPath,
+    FileName,
+    ThreatName,
+    ThreatHash,
+    ActionType,
+    WasRemediated,
+    InitiatingProcessAccountName,
+    InitiatingProcessFileName,
+    AccountName,  // From LogonData
+    AccountSid,
+    ReportSource
+| order by TimeGenerated desc

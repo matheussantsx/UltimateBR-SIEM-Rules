@@ -1,0 +1,71 @@
+title: "[AWS WAF] Exploracao de Aplicacao Exposta - Geolocalizacao Anomala"
+id: e4e26200-0dd5-4c23-a52a-4ddaf120e718
+status: experimental
+description: |
+  Detecta bem-sucedido connections coming from following countries Russia, North Korea, China and other countries whose IPs e encontrados em blacklists de OSINT sources. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.command_and_control
+  - attack.defense_evasion
+  - attack.t1190
+  - attack.t1105
+  - attack.t1027
+logsource:
+  product: aws
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'aws'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Amazon Web Services | Produto: AWS WAF
+# --------------------------------------------------------------
+kql: |
+  // Set the time range for Threat Intelligence IPs
+  let Tiempo_IoC = 14d;
+  // List of blacklisted countries (expanded)
+  let bl_country = dynamic(["CN", "KP", "RU", "IN", "IR", "IQ", "AF", "SY", "PK", "BY", "CU"]);
+  // Query to get Threat Intelligence IPs observed in the last 14 days
+  let TI_IPs = ThreatIntelligenceIndicator
+  | where TimeGenerated >= ago(Tiempo_IoC)
+  | summarize by NetworkIP;
+  // Query AWS WAF logs for successful connections from blacklisted countries in the last 7 days
+  let WAF_logs = AWS_WAF_LOGS_CL
+  | where TimeGenerated > ago(1h)
+  | where httpRequest_country_s in (bl_country) 
+  | where httpRequest_headers_s has_any ("cld.<DOMINIO_INTERNO>","<DOMINIO_INTERNO>")
+  | where action_s == "ALLOW"
+  | mv-expand todynamic(httpRequest_headers_s)  // Expand the JSON array of headers
+  | extend headerElement = todynamic(httpRequest_headers_s)  // Convert each element to a dynamic object
+  | where headerElement.name == "nmidsessao"  // Filter for the header name "nmidsessao"
+  | project WAF_IP = httpRequest_clientIp_s, WAF_Country = httpRequest_country_s, TimeGenerated, tostring(httpRequest_headers_s),nmidsessao = headerElement.value;
+  // Query KongEvents_CL table for successful HTTP 200 responses in the last 7 days
+  let Kong_logs = KongEvents_CL
+  | where TimeGenerated > ago(1h)
+  | where response_status_d == 200
+  | extend Kong_IP = client_ip_s
+  | project Kong_IP, KongResponseStatusCode = response_status_d, TimeGenerated;
+  // Correlate AWS WAF logs with Kong Events based on client IP addresses
+  let Correlated_logs = WAF_logs
+  | join kind=inner (Kong_logs) on $left.WAF_IP == $right.Kong_IP
+  | project TimeGenerated, WAF_IP, WAF_Country, KongResponseStatusCode,httpRequest_headers_s,tostring(nmidsessao);
+  // Add Threat Intelligence Indicator matching information (Yes/No)
+  Correlated_logs
+  | extend TI_Match = iff(WAF_IP in (TI_IPs), "Yes", "No")
+  | summarize count() by WAF_IP, WAF_Country, KongResponseStatusCode,httpRequest_headers_s, TI_Match,bin(TimeGenerated,1h),nmidsessao

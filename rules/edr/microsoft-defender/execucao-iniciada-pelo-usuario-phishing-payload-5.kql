@@ -1,0 +1,30 @@
+// ============================================================
+// [Defender Endpoint] Execucao Iniciada pelo Usuario (Phishing Payload)
+// ============================================================
+//
+// Descricao:
+// Detecta executable file download on events using EDR. Revision update: <TICKET_ID>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Execution
+// MITRE Techniques:   T1204
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  execucao-iniciada-pelo-usuario-phishing-payload-5.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where AlertType == 'WindowsDefenderAtp'
+| where Entities has "DownloadFile"
+| extend Arquivobase = extract('\\x44\\x6F\\x77\\x6E\\x6C\\x6F\\x61\\x64\\x46\\x69\\x6C\\x65\\x28\\x27([^\\x27]+)', 1, Entities)
+| extend Arquivo = extract('([A-Za-z0-9.]+$)', 1, Arquivobase)
+| extend Ext = extract('([A-Za-z]+$)', 1, Arquivo)
+| where Arquivo has_any (".exe", ".msi", ".bat", ".cmd", ".com", ".sh", ".elf")
+| extend User = extract('\\x4E\\x61\\x6D\\x65\\x22\\x3A\\x22([^\\x22]+)', 1, Entities)
+| extend Nome = extract('\\x44\\x69\\x73\\x70\\x6C\\x61\\x79\\x4E\\x61\\x6D\\x65\\x22\\x3A\\x22([^\\x22]+)', 1, Entities)
+| extend Nome = extract('\\x55\\x73\\x65\\x72\\x50\\x72\\x69\\x6E\\x63\\x69\\x70\\x61\\x6C\\x4E\\x61\\x6D\\x65\\x22\\x3A\\x22([^\\x22]+)', 1, Entities)
+| project TimeGenerated, CompromisedEntity, User, Nome, Ext, Arquivo, AlertLink, AlertName

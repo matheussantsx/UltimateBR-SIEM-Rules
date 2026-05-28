@@ -1,0 +1,89 @@
+title: "[Azure] Criacao Suspeita de Conta"
+id: b075cec5-b5f9-4c37-836e-42b130db3e93
+status: experimental
+description: |
+  This consulta Procura por suspeito updates to an Microsoft Entra ID joined device onde device name e changed and device falls out de compliance. This could occur when a threat actor updates details de an Autopilot provisioned device using a stolen device ticket, in order to access certificates and keys. https://dirkjanm.io/assets/raw/Insomnihack%20Breaking%20and%20fixing%20Azure%20AD%20device%20identity%20security.pdf <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/11/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.defense_evasion
+  - attack.t1136
+  - attack.t1562
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  AuditLogs
+  | where OperationName =~ "Update device"
+  | mv-apply TargetResource=TargetResources on (
+      where TargetResource.type =~ "Device"
+      | extend ModifiedProperties = TargetResource.modifiedProperties
+      | extend DeviceId = TargetResource.id)
+  | mv-apply Prop=ModifiedProperties on ( 
+      where Prop.displayName =~ "CloudDisplayName"
+      | extend OldName = Prop.oldValue 
+      | extend NewName = Prop.newValue)
+  | mv-apply Prop=ModifiedProperties on ( 
+      where Prop.displayName =~ "TargetId.DeviceTrustType"
+      | extend OldTrustType = Prop.oldValue  
+      | extend NewTrustType = Prop.newValue)
+  | mv-apply Prop=ModifiedProperties on ( 
+      where Prop.displayName =~ "Included Updated Properties" 
+      | extend UpdatedProperties = Prop.newValue)
+  | extend OldDeviceName = tostring(parse_json(tostring(OldName))[0])
+  | extend NewDeviceName = tostring(parse_json(tostring(NewName))[0])
+  //| extend OldComplianceState = tostring(parse_json(tostring(OldComplianceState))[0])
+  //| extend NewComplianceState = tostring(parse_json(tostring(NewComplianceState))[0])
+  | extend InitiatingAppName = tostring(InitiatedBy.app.displayName)
+  | extend InitiatingAppServicePrincipalId = tostring(InitiatedBy.app.servicePrincipalId)
+  | extend InitiatingUserPrincipalName = tostring(InitiatedBy.user.userPrincipalName)
+  | extend InitiatingAadUserId = tostring(InitiatedBy.user.id)
+  | extend InitiatingIpAddress = tostring(iff(isnotempty(InitiatedBy.user.ipAddress), InitiatedBy.user.ipAddress, InitiatedBy.app.ipAddress))
+  | extend UpdatedPropertiesCount = array_length(split(UpdatedProperties, ','))
+  | where OldDeviceName != NewDeviceName
+  //| where OldComplianceState =~ 'true' and NewComplianceState =~ 'false'
+  // Most common is transferring from AAD Registered to AAD Joined - we just want AAD Joined devices
+  | where NewTrustType == '"AzureAd"' and OldTrustType != '"Workplace"'
+  | where UpdatedPropertiesCount > 1
+  | project-reorder
+      TimeGenerated,
+      DeviceId,
+      NewDeviceName,
+      OldDeviceName,
+      //NewComplianceState,
+      InitiatingUserPrincipalName,
+      InitiatingAadUserId,
+      InitiatingAppName,
+      InitiatingAppServicePrincipalId,
+      InitiatingIpAddress,
+      AADOperationType,
+      OldTrustType,
+      NewTrustType,
+      UpdatedProperties,
+      UpdatedPropertiesCount
+  | extend
+      InitiatedByName = tostring(split(InitiatingUserPrincipalName, '@', 0)[0]),
+      InitiatedByUPNSuffix = tostring(split(InitiatingUserPrincipalName, '@', 1)[0]),
+      Detection = strcat("Atualização de hostname da maquina ", OldDeviceName, " para ", NewDeviceName)

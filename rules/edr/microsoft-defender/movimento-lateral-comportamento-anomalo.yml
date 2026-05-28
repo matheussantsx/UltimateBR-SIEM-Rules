@@ -1,0 +1,57 @@
+title: "[Defender Endpoint] Movimento Lateral - Comportamento Anomalo"
+id: c60a26dc-6c94-4ef5-878b-ea47e8310184
+status: experimental
+description: |
+  Monitora network events and processes to Identifica possible SSH Hijacking. Adversaries can hijack existentes SSH sessions to gain unauthorized access to remote systems, using valid credentials that already available. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/12/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.lateral_movement
+  - attack.t1563
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de SSH Hijacking
+  DeviceNetworkEvents
+  | where Protocol == "Tcp"
+  | where ActionType in ("NetworkConnectionSuccess", "RemoteSessionConnected")
+  | where RemotePort == 22
+  | extend DestinationIP = RemoteIP, DestinationPort = RemotePort, SourceIP = LocalIP
+  | join kind=inner (
+      DeviceProcessEvents
+      | where ProcessCommandLine has_any ("ssh", "scp", "sftp") // Identifica comandos relacionados a SSH
+      | project TimeGenerated, DeviceName, ProcessCommandLine, InitiatingProcessAccountName
+      )
+      on $left.DeviceName == $right.DeviceName// and $left.TimeGenerated == $right.TimeGenerated
+  | project
+      TimeGenerated,
+      DeviceName,
+      DestinationIP,
+      DestinationPort,
+      SourceIP,
+      ProcessCommandLine,
+      InitiatingProcessAccountName,
+      ActionType
+  | order by TimeGenerated desc

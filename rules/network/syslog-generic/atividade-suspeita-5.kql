@@ -1,0 +1,40 @@
+// ============================================================
+// [Syslog] Atividade Suspeita
+// ============================================================
+//
+// Descricao:
+// Monitora alertas de atividades do modulo Deception no Guardcore <comentario removido na anonimizacao>
+//
+// Provider:           Generico - Syslog (Generic Data Collector)
+// Severidade:         Medium
+// MITRE Tactics:      n/a
+// MITRE Techniques:   n/a
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  atividade-suspeita-5.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+Syslog
+| where SyslogMessage startswith "severity security incident reported by the Guardicore Security Suite"
+| extend URL_Alert = extract(@'URL\: ([^#]*)', 1, SyslogMessage)
+| extend Description = extract(@'Description\: ([^#]*)', 1, SyslogMessage)
+| extend Severity = extract(@'Severity\: ([^#]*)', 1, SyslogMessage)
+| extend StartTime = extract(@'Start Time\: ([^#]*)', 1, SyslogMessage)
+| extend EndTime = extract(@'End Time\: ([^#]*)', 1, SyslogMessage)
+| extend Source = extract(@'Affected Assets:#\d{3}(?<IP>[^#]*)#\d{3}(?<Hostname>[^#]*)', 1, SyslogMessage)
+| extend Destination = extract(@'Affected Assets:#\d{3}(?<IP>[^#]*)#\d{3}(?<Hostname>[^#]*)', 2, SyslogMessage)
+| extend Label1 = extract(@'Rede\: ([^#]*)', 1, SyslogMessage)
+| extend Label2 = extract(@'rede\: ([^#]*)', 1, SyslogMessage)
+| extend AwsOwnerID = extract(@'AWS Owner ID\: ([^#]*)', 1, SyslogMessage)
+| extend Grupo_HostDestino = extract(@'Env\: ([^#]*)', 1, SyslogMessage)
+| extend projetoTag1 = extract(@'#012projeto\: ([^#]*)', 1, SyslogMessage)
+| extend projetoTag2 = extract(@'#012projeto\: ([^#]*)', 2, SyslogMessage)
+| extend Tags = extract(@'Tags\: ([^#]*)', 1, SyslogMessage)
+| extend Sumary = extract(@'#0121\. ([^#]*)', 1, SyslogMessage)
+| extend Sumary2 = extract(@'#0122\. ([^#]*)', 1, SyslogMessage)
+| extend Sumary3 = extract(@'#0121\. ([^#]*)', 1, SyslogMessage)
+| extend Sumary4 = extract(@'#0122\. ([^#]*)', 1, SyslogMessage)
+| where Tags contains "SQL"

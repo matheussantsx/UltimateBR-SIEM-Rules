@@ -1,0 +1,36 @@
+// ============================================================
+// [Microsoft 365] Criacao Suspeita de Conta
+// ============================================================
+//
+// Descricao:
+// This Detecta flags occurances de external user contas that added to a Team and then removed within one hour.
+//
+// Provider:           Microsoft - Microsoft 365 / Office Activity
+// Severidade:         Low
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1136
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  criacao-suspeita-de-conta.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+OfficeActivity
+| where OfficeWorkload =~ "MicrosoftTeams"
+| where Operation =~ "MemberAdded"
+| extend UPN = tostring(parse_json(Members)[0].UPN)
+| where UPN contains ("#EXT#")
+| project TimeAdded=TimeGenerated, Operation, UPN, UserWhoAdded = UserId, TeamName
+| join (
+ OfficeActivity
+| where OfficeWorkload =~ "MicrosoftTeams"
+| where Operation =~ "MemberRemoved"
+| extend UPN = tostring(parse_json(Members)[0].UPN)
+| where UPN contains ("#EXT#")
+| project TimeDeleted=TimeGenerated, Operation, UPN, UserWhoDeleted = UserId, TeamName
+) on UPN
+| where TimeDeleted > TimeAdded
+| project TimeAdded, TimeDeleted, UPN, UserWhoAdded, UserWhoDeleted, TeamName
+| extend timestamp = TimeAdded, AccountCustomEntity = UPN

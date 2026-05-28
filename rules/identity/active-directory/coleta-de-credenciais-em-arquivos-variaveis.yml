@@ -1,0 +1,59 @@
+title: "[AD / Windows] Coleta de Credenciais em Arquivos / Variaveis"
+id: b63fcfe3-040b-4785-8235-3aff72f5d784
+status: experimental
+description: |
+  This Detecta uses Security events from "AD FS Auditing" provider to Detecta suspeito object identifiers (OIDs) as part EventID 501 and specifically part de Enhanced Key Usage attributes. This consulta checks to see if you have any new OIDs nos ultimos hour que nao foram observados in previous dias. New OIDs should validated and OIDs that very long, as indicated by OID_Length field, could also an indicator de malicioso activity. In order to use this consulta you need to enable AD FS auditing on AD FS servidor. Referencias: https://www.microsoft.com/security/blog/2022/08/24/magicweb-nobeliums-post-compromise-trick-to-authenticate-as-anyone/ https://docs.microsoft.com/windows-servidor/identity/ad-fs/troubleshooting/ad-fs-tshoot-logging
+author: UltimateBR-SIEM-Rules
+date: 2024/11/21
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.t1552
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  // change the starttime value for a longer period of known OIDs
+  let starttime = 1d;
+  // change the lookback value for a longer period of lookback for suspicious/abnormal
+  let lookback = 1h;
+  let OIDList = SecurityEvent
+  | where TimeGenerated >= ago(starttime)
+  | where EventSourceName == 'AD FS Auditing'
+  | where EventID == 501
+  | where EventData has '/eku'
+  | extend OIDs = extract_all(@"<Data>([\d+\.]+)</Data>", EventData)
+  | mv-expand OIDs
+  | extend OID = tostring(OIDs)
+  | extend OID_Length = strlen(OID)
+  | project TimeGenerated, Computer, EventSourceName, EventID, OID, OID_Length, EventData
+  ;
+  OIDList
+  | where TimeGenerated >= ago(lookback)
+  | join kind=leftanti (
+  OIDList
+  | where TimeGenerated between (ago(starttime) .. ago(lookback))
+  | summarize by OID
+  ) on OID
+  | extend HostName = tostring(split(Computer, ".")[0]), DomainIndex = toint(indexof(Computer, '.'))
+  | extend HostNameDomain = iff(DomainIndex != -1, substring(Computer, DomainIndex + 1), Computer)

@@ -1,0 +1,64 @@
+// ============================================================
+// [AD / Windows] Uso Suspeito de Conta Valida - Alteracao de Grupo
+// ============================================================
+//
+// Descricao:
+// Detecta changes made to groups de contas as long as admin or conta that made change e not in list de permissions. Revision update: <TICKET_ID> | <TICKET_ID> | <TICKET_ID> | <TICKET_ID> Playbook update: <TICKET_ID> Playbook <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Informational
+// MITRE Tactics:      Persistence, PrivilegeEscalation, DefenseEvasion
+// MITRE Techniques:   T1078, T1484, T1098
+// Recorrencia (run):  2 hora(s)
+// Janela de dados:    2 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-alteracao-de-grupo.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let TiempoIntentoDeSesion = ago(2h);
+let AdminWhiteList = (_GetWatchlist('<WATCHLIST_ADMINCREATEUSER_CUSTOMIZAR>')
+    | project SearchKey);
+SecurityEvent
+| where TimeGenerated >= TiempoIntentoDeSesion 
+| where EventID in ("4738", "4737", "5136", "4750", "4751", "4720")
+| where AccountType == "User"
+| extend EvData = parse_xml(EventData)
+| extend EventDetail = EvData.EventData.Data
+| extend ChangedAttribute = tostring(EventDetail.[11].["#text"])    // What was changed
+| extend NewValue = tostring(EventDetail.[13].["#text"])   // New value after change
+| extend TargetObject = tostring(EventDetail.[8].["#text"])     // Target AD object (user/group)
+| extend SubjectUserName = tostring(SubjectUserName)                   // Who made the change
+| extend ObjectType = tostring(EventDetail.[10].["#text"])            // Object class
+| extend EntityName = extract(@"CN=([^,]+)", 1, TargetObject)  // Extract the value after "CN="
+| where ObjectType != "computer"
+| where ChangedAttribute in ("member")
+| where not(SubjectUserName has_any (AdminWhiteList))
+| project
+    TimeGenerated,
+    SubjectUserName,             // Who did the change
+    ChangedAttribute,         // What was changed
+    NewValue,
+    EntityName,        // New value set for the attribute
+    TargetObject,         // Affected user or group
+    EventID = Activity,
+    ObjectType,
+    EventDetail
+| extend Activity = case(
+                        EventID == "4720",
+                        strcat("Admin ", SubjectUserName, " created user account ", TargetObject),  // User account created
+                        EventID == "4738",
+                        strcat("Admin ", SubjectUserName, " modified user account ", TargetObject, " and changed ", ChangedAttribute, " to '", NewValue, "'"),  // User account modification
+                        EventID == "4737",
+                        strcat("Admin ", SubjectUserName, " changed group membership of user ", TargetObject, " by modifying ", ChangedAttribute),  // Group membership change
+                        EventID == "4750",
+                        strcat("Admin ", SubjectUserName, " modified security-enabled global group ", TargetObject),  // Security-enabled global group changed
+                        EventID == "4751",
+                        strcat("Admin ", SubjectUserName, " modified security-enabled universal group ", TargetObject),  // Security-enabled universal group changed
+                        ChangedAttribute == "member",
+                        strcat("Admin ", SubjectUserName, " added entity ", NewValue, " to group ", TargetObject),  // Group membership addition (member attribute)
+                        strcat("Admin ", SubjectUserName, " changed ", ChangedAttribute, " to '", NewValue, "' for entity ", TargetObject)  // General case for other attributes
+                    )
+| extend Description = "Detecta alterações feitas em grupos de contas, desde que o administrador ou a conta que fez a alteração não esteja na lista de permissões."
+| where SubjectUserName <> "svc_cofre_senhas" //exceção mapeada na PRB0088617

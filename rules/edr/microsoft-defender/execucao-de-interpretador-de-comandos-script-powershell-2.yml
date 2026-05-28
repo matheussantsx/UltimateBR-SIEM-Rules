@@ -1,0 +1,39 @@
+title: "[Defender Endpoint] Execucao de Interpretador de Comandos / Script - PowerShell"
+id: 3d421a93-f250-4621-87ec-e69970d47b14
+status: experimental
+description: |
+  suspeito PowerShell command line <comentario removido na anonimizacao> Requerimiento: <TICKET_ID> Disable reason: <TICKET_ID> <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/02/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.execution
+  - attack.t0807
+  - attack.t1059
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  SecurityAlert
+  | where AlertName contains "Suspicious PowerShell command line"
+  | extend Host= extract_all(@'"HostName":"(.*?)\x22', Entities)

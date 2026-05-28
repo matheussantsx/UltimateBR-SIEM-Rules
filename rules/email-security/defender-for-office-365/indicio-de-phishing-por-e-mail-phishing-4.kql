@@ -1,0 +1,78 @@
+// ============================================================
+// [Defender O365] Indicio de Phishing por E-mail - Phishing
+// ============================================================
+//
+// Descricao:
+// “Email messages containing malicioso URL removed after delivery” in Microsoft Defender for Office indicates that Microsoft Defender has Identifica email messages containing malicioso links (URLs) that were delivered to usuarios' inboxes. After analysis or late Detecta, these messages were automatically removed to protect usuarios contra possible attacks como phishing, malware download or credential theft. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Office 365
+// Severidade:         Informational
+// MITRE Tactics:      InitialAccess
+// MITRE Techniques:   T1566
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  indicio-de-phishing-por-e-mail-phishing-4.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where AlertName == "Email messages containing malicious URL removed after delivery​"
+| extend ParsedEntities = parse_json(Entities)
+// Expande o array Entities
+| mv-expand ParsedEntities
+| extend 
+    AuthDetails = iff(isnotempty(ParsedEntities.AuthDetails), ParsedEntities.AuthDetails, dynamic(null)),
+    FilesArray = iff(isnotempty(ParsedEntities.Files), ParsedEntities.Files, dynamic(null)),
+    P1Sender = tostring(ParsedEntities.P1Sender),
+    P2Sender = tostring(ParsedEntities.P2Sender),
+    SenderIP = tostring(ParsedEntities.SenderIP)
+| where isnotempty(P1Sender) and isnotempty(SenderIP)
+// Processa Files sem duplicar
+| mv-apply FilesArray on (
+    summarize Files = make_list(pack("FileName", FilesArray.Name, "FileHash", FilesArray.FileHashes[0].Value))
+)
+// Processa AuthDetails sem duplicar
+| mv-apply AuthDetails on (
+    summarize AuthDetails = make_list(pack("AuthName", AuthDetails.Name, "AuthValue", AuthDetails.Value))
+)
+// Consolida os dados por TenantId e outros campos principais
+| summarize 
+    Files = make_list(Files),
+    AuthDetails = make_list(AuthDetails)
+    by TimeGenerated, DisplayName, AlertName, AlertSeverity, Description, ProviderName, VendorName, VendorOriginalId, SystemAlertId, ResourceId, SourceComputerId, AlertType, ConfidenceLevel, ConfidenceScore, IsIncident, StartTime, EndTime, ProcessingEndTime, ProductName, AlertLink, Status, CompromisedEntity, Tactics, Techniques, SubTechniques, Type, RemediationSteps, P1Sender,P2Sender, SenderIP
+// Seleciona os campos desejados
+| project 
+    TimeGenerated,
+    DisplayName,
+    AlertName,
+    AlertSeverity,
+    Description,
+    ProviderName,
+    VendorName,
+    VendorOriginalId,
+    SystemAlertId,
+    ResourceId,
+    SourceComputerId,
+    AlertType,
+    ConfidenceLevel,
+    ConfidenceScore,
+    IsIncident,
+    StartTime,
+    EndTime,
+    ProcessingEndTime,
+    ProductName,
+    AlertLink,
+    Status,
+    CompromisedEntity,
+    Tactics,
+    Techniques,
+    SubTechniques,
+    Type,
+    RemediationSteps,
+    Files,
+    AuthDetails,
+    P1Sender,
+    P2Sender,
+    SenderIP

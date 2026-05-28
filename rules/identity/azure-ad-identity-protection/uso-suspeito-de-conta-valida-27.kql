@@ -1,0 +1,65 @@
+// ============================================================
+// [Entra Identity Protection] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Anomalous Token - Anomalous token indicates that there abnormal characteristics in token como token duration and authentication from unfamiliar IPs address
+//
+// Provider:           Microsoft - Entra ID Identity Protection
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, PrivilegeEscalation
+// MITRE Techniques:   T1078, T1134
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-27.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+//let WhiteListIP = datatable ( host:string, IP:string ) 
+//["127.0.0.0"]; // tabla para ingresar excepciones
+let ConsultDeviceNet = ( 
+    DeviceNetworkEvents
+    | where TimeGenerated > ago(15d)
+    | summarize
+        by
+        LocalIP,
+        DeviceName,
+        InitiatingProcessCommandLine,
+        InitiatingProcessFileName,
+        InitiatingProcessAccountName,
+        ActionType
+    );
+let consulUser = (
+    IdentityLogonEvents
+    | extend AccountName = tolower(AccountName)
+    | where isnotempty(AccountName)
+    ); 
+SecurityAlert
+| where TimeGenerated > ago(4d)
+| where Status == "New"
+| where AlertName contains "Anomalous Token"
+| extend ClienIP = parse_json(ExtendedProperties).["Client IP Address"]
+| extend AadUserId = parse_json(Entities)[0].AadUserId 
+| project TimeGenerated, ProductName, DisplayName, Description, ClienIP, AadUserId
+| extend ClienIP = tostring(ClienIP)
+| join kind = leftouter ConsultDeviceNet 
+    on $left.ClienIP == $right.LocalIP
+| summarize make_set(ActionType),make_set(InitiatingProcessCommandLine), make_set(InitiatingProcessFileName), make_set(InitiatingProcessAccountName),count()
+    by TimeGenerated,ProductName, DisplayName, Description, ClienIP, tostring(AadUserId),  DeviceName,tostring(AadUserId)
+| project  AadUserId, ClienIP,  Description,  DeviceName, DisplayName, ProductName, set_ActionType,  set_InitiatingProcessAccountName, set_InitiatingProcessCommandLine,
+    set_InitiatingProcessFileName, TimeGenerated
+| join kind = leftouter consulUser 
+    on $left.AadUserId == $right.AccountObjectId
+| extend DeviceName = iff( isnotempty(DeviceName),DeviceName,"UnKnown Host") 
+| summarize make_set(Application), make_set(LogonType), make_set(Protocol), make_set(AccountName),make_set(OSPlatform),make_set(DeviceType), count()
+    by AadUserId, ClienIP, Description, DeviceName, DisplayName, ProductName, tostring(set_InitiatingProcessAccountName), tostring(set_InitiatingProcessCommandLine),
+    tostring(set_InitiatingProcessFileName), TimeGenerated,ActionType
+| project-rename
+    Account = set_AccountName,
+    ListInitialProcessAccountName = set_InitiatingProcessAccountName,
+    ListInitialProcessCommandLine =set_InitiatingProcessCommandLine,
+    ListInitialProcessFileName=set_InitiatingProcessFileName,
+    LisLogonType=set_LogonType
+| project-reorder TimeGenerated, ProductName, DisplayName, Description, ClienIP, DeviceName, Account,ActionType

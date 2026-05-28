@@ -1,0 +1,47 @@
+title: "[Defender Endpoint] Evasao de Defesa - Comportamento Anomalo"
+id: 2f911eb5-176b-4e68-8804-ea3b374d39c8
+status: experimental
+description: |
+  This consulta Detecta potentially malicioso tentativas at DLL Side-Loading, onde adversaries place malicioso.dll files in trusted directories (C:\Temp, C:\Windows\Temp, C:\ProgramData, etc.) to executed by legitimate applications. consulta focuses on processes initiated by known executables (trustedapp.exe, legitapp.exe) and Identifica executions from suspeito directories with.dll references. This behavior e indicative de tentativas to evadir defesas by exploiting trusted application paths. Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/02/13
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1574
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint (Sysmon-equivalent)
+# --------------------------------------------------------------
+kql: |
+  SecurityEvent
+  | where EventID == 4688  // Evento de criação de processo
+  | where NewProcessName endswith ".exe"
+  | extend FolderPath = extract(@'^(.*\\)', 1, CommandLine)  // Extrai o caminho do diretório do CommandLine
+  | extend SuspiciousDirectory = 
+      iff(FolderPath has_any ("C:\\Temp", "C:\\Windows\\Temp", "C:\\Users\\Public\\", "C:\\ProgramData\\") and CommandLine has ".dll", "True", "False")
+  | where SuspiciousDirectory == "True"
+  | extend IsKnownExecutable = iff(NewProcessName has_any ("wevtutil.exe"), "True", "False")  // Ajuste para incluir aplicativos confiáveis do ambiente
+  | where IsKnownExecutable == "False"
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, AccountName, NewProcessName, CommandLine, FolderPath, IsKnownExecutable, SubjectAccount
+  | order by LastSeen desc
+  | limit 50

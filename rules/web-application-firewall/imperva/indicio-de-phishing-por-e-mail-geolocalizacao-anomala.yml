@@ -1,0 +1,45 @@
+title: "[Imperva WAF] Indicio de Phishing por E-mail - Geolocalizacao Anomala"
+id: 6a5b3d92-bef3-4530-85b7-4cedfecb5b21
+status: experimental
+description: |
+  Abnormal port usage - Detecta bem-sucedido connections over non-standard ports that not whitelisted in WAF Imperva. mais de 10 requests in 5 minutes period. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/11/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.persistence
+  - attack.t1566
+  - attack.t1205
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  let WhiteIP = dynamic([@"191.188.67.207","187.183.37.70"]);
+  ImpervaWAFCloud
+  | where NetworkApplicationProtocol in~ ('HTTP', 'HTTPS') and DvcAction has "REQ_PASSED"
+  | where DstPortNumber !in ('80','443',"8080","8033") and SrcIpAddr !in (WhiteIP)
+  | where DstIpAddr != "0.0.0.0"
+  | extend IPCustomEntity = SrcIpAddr
+  | summarize count() by bin(TimeGenerated,5m),IPCustomEntity,EventProduct,SrcPortNumber,DstPortNumber,DstIpAddr,UrlOriginal,DvcAction,NetworkApplicationProtocol,Country,City,ClientApp
+  | where count_ > 10

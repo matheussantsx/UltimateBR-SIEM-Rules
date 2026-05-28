@@ -1,0 +1,43 @@
+title: "[Defender Endpoint] Exfiltracao para Servico Web - PowerShell"
+id: 5233f64e-9c94-458f-bb8b-63b183c989ff
+status: experimental
+description: |
+  This consulta Monitora activities related to use de cloud storage services for potential data exfiltration. Adversaries can use services como Dropbox, Google Drive, OneDrive or AWS S3 to transfer sensitive data outside protected environment. Detecta includes bem-sucedido conexoes para known services and analyzes processes involved, como scripting and automation tools, que may indicate suspeito behavior.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.exfiltration
+  - attack.t1567
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 hora(s)
+# Janela de dados (queryPeriod / lookup): 5 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de Exfiltration Over Web Service
+  DeviceNetworkEvents
+  | where RemoteUrl has_any ("api.dropbox.com", "content.dropboxapi.com", "drive.google.com", "api.onedrive.com", "storage.googleapis.com", "s3.amazonaws.com", "blob.core.windows.net")
+  | where InitiatingProcessFileName !in ("outlook.exe", "microsoft.sharepoint.exe", "outlook.exe")
+  | where ActionType == "ConnectionSuccess" and InitiatingProcessCommandLine != "\"OneDrive.exe\" /background"
+  | extend IsSuspiciousUpload = iff(InitiatingProcessFileName in ("powershell.exe", "curl.exe", "wget.exe", "python.exe"), true, false)
+  | project TimeGenerated, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteUrl, RemoteIP, InitiatingProcessAccountName, IsSuspiciousUpload
+  | order by TimeGenerated desc

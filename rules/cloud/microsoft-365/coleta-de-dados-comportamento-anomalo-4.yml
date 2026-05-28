@@ -1,0 +1,65 @@
+title: "[Microsoft 365] Coleta de Dados - Comportamento Anomalo"
+id: 7e123922-62ba-4397-a811-b182a69c9535
+status: experimental
+description: |
+  Identifica when Exchange Online transport rule configured to forward e-mails. This could an Adversario mailbox configured to collect mail from multiple user contas. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/24
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.collection
+  - attack.exfiltration
+  - attack.t1114
+  - attack.t1020
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  OfficeActivity
+  | where OfficeWorkload == "Exchange"
+  | where Operation in~ ("New-TransportRule", "Set-TransportRule")
+  | extend p = parse_json(Parameters)
+  | extend RuleName = case(
+    Operation =~ "Set-TransportRule", tostring(OfficeObjectId),
+    Operation =~ "New-TransportRule", tostring(p[1].Value),
+    "Unknown"
+    ) 
+  | mvexpand p
+  | where (p.Name =~ "BlindCopyTo" or p.Name =~ "RedirectMessageTo") and isnotempty(p.Value)
+  | extend RedirectTo = p.Value
+  | extend ClientIPOnly = case( 
+    ClientIP has "." and ClientIP has ":", tostring(split(ClientIP,":")[0]), 
+    ClientIP has "." and ClientIP has "-", tostring(split(ClientIP,"-")[0]), 
+    ClientIP has "[", tostring(trim_start(@'[[]',tostring(split(ClientIP,"]")[0]))),
+    ClientIP
+    )  
+  | extend Port = case(
+    ClientIP has "." and ClientIP has ":", (split(ClientIP,":")[1]),
+    ClientIP has "." and ClientIP has "-", (split(ClientIP,"-")[1]),
+    ClientIP has "[" and ClientIP has ":", tostring(split(ClientIP,"]:")[1]),
+    ClientIP has "[" and ClientIP has "-", tostring(split(ClientIP,"]-")[1]),
+    ClientIP
+    )
+  | extend ClientIP = ClientIPOnly
+  | project TimeGenerated, RedirectTo, ClientIP, Port, UserId, Operation, RuleName
+  | extend timestamp = TimeGenerated, AccountCustomEntity = UserId, IPCustomEntity = ClientIP

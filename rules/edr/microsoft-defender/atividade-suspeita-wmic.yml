@@ -1,0 +1,55 @@
+title: "[Defender Endpoint] Atividade Suspeita - WMIC"
+id: dcdf69d9-2154-41d3-a662-c0c00a7b85a6
+status: experimental
+description: |
+  This consulta Detecta potentially suspeito activities related to process execution and system discovery commands on endpoints. It focuses on privileged contas running specific commands (wmic.exe, systeminfo.exe, etc.) and analyzing their arguments for indicators de system information gathering or enumeration. consulta correlates process creation (EventID 4688) and termination (EventID 4689) with high privilege contas to Identifica rapid, automated execution patterns that might indicate malicioso behavior, como reconnaissance or system profiling.
+author: UltimateBR-SIEM-Rules
+date: 2024/12/27
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1518
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let monitored_commands = dynamic(["wmic.exe", "systeminfo.exe", "tasklist.exe", "Get-Process", "msinfo32.exe"]);
+  let suspicious_keywords = dynamic(["product", "software", "installed", "feature", "update", "uninstall"]);
+  let high_privilege_accounts = SecurityEvent
+      | where EventID == 4624 and LogonType in (2, 3, 10)  // Logons interativos ou remotos
+      | summarize by AccountName;
+  SecurityEvent
+  | where EventID == 4688  // Criação de processo
+  | where NewProcessName in (monitored_commands)
+  | where CommandLine has_any (suspicious_keywords)
+  | extend IsHighPrivilege = iff(AccountName in (high_privilege_accounts), "True", "False")
+  | project TimeGenerated, Computer, AccountName, NewProcessName, CommandLine, IsHighPrivilege, ParentProcessName, ProcessId
+  | join kind=inner (
+      SecurityEvent
+      | where EventID == 4689  // Fim do processo
+      | summarize Duration = datetime_diff("second", max(TimeGenerated), min(TimeGenerated)) by ProcessId, Computer
+  ) on ProcessId, Computer
+  | where Duration < 10  // Filtra processos com duração muito curta (indicativo de execução automatizada)
+  | where IsHighPrivilege == "True"  // Foco em contas privilegiadas
+  | order by TimeGenerated desc
+  | limit 50

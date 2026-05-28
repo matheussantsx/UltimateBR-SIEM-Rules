@@ -1,0 +1,45 @@
+title: "[Microsoft 365] Indisponibilidade de Servico / Coleta de Logs"
+id: 1cea6abe-850a-4a71-be7f-275d8208b40b
+status: experimental
+description: |
+  This Detecta flags occurrences de deleting multiple teams within an hour. This data e a part de Office 365 Connector no Azure Sentinel.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.impact
+  - attack.t1485
+  - attack.t1489
+logsource:
+  product: m365
+  service: officeactivity
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'm365'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Microsoft 365 / Office Activity
+# --------------------------------------------------------------
+kql: |
+  // Adjust this value to change how many Teams should be deleted before including
+  let max_delete_count = 3;
+  // Adjust this value to change the timewindow the query runs over
+    OfficeActivity
+  | where OfficeWorkload =~ "MicrosoftTeams" 
+  | where Operation =~ "TeamDeleted"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), DeletedTeams = make_set(TeamName) by UserId
+  | where array_length(DeletedTeams) > max_delete_count
+  | extend timestamp = StartTime, AccountCustomEntity = UserId

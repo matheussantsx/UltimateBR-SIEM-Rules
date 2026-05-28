@@ -1,0 +1,37 @@
+title: "[Heartbeat] Atividade Suspeita"
+id: 1a1e767c-0ede-4444-8e57-07fcb3b59192
+status: experimental
+description: |
+  Regra de deteccao para Sentinel Heartbeat (Microsoft). Detalhes da logica estao na query KQL abaixo.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/22
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.unknown
+logsource:
+  product: azure
+  service: sentinel-heartbeat
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Sentinel Heartbeat
+# --------------------------------------------------------------
+kql: |
+  Heartbeat
+  | where TimeGenerated > ago(14d)  
+  | summarize LastLog = max(TimeGenerated) by Computer

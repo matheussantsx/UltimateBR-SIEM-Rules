@@ -1,0 +1,23 @@
+# NUNCA commitar exports brutos do Sentinel (contem dados sensiveis do cliente)
+Scheduled*.json
+scheduled*.json
+*.raw.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

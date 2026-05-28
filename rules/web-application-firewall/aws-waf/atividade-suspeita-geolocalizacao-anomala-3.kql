@@ -1,0 +1,57 @@
+// ============================================================
+// [AWS WAF] Atividade Suspeita - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Detecta connections with unexpected HTTP request method. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Amazon Web Services - AWS WAF
+// Severidade:         Medium
+// MITRE Tactics:      Reconnaissance
+// MITRE Techniques:   T1590
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    2 hora(s)
+// Sigma equivalente:  atividade-suspeita-geolocalizacao-anomala-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Definir o threshold para detecção
+let threshold = 10;
+// Obter os ranges da watchlist de IPs conhecidos/confiáveis
+let AllowedRanges = _GetWatchlist('<WATCHLIST_UNIQUEWATCHLISTWAF_CUSTOMIZAR>')
+| project IPRange = column_ifexists("SearchKey", column_ifexists("IPRange", ""))
+| where isnotempty(IPRange);
+// Abordagem simplificada - verificar cada IP contra cada range individualmente
+let IPsToFilter = 
+AWS_WAF_LOGS_CL
+| distinct httpRequest_clientIp_s;
+// Verificar IPs contra os ranges - não podemos usar mvexpand de forma eficiente para este caso
+// Vamos usar uma técnica de junção cruzada (cross join) para testar cada IP contra cada range
+let IPsToExclude = 
+IPsToFilter
+| extend dummy = 1
+| join kind=inner (
+    AllowedRanges
+    | extend dummy = 1
+) on dummy
+| project-away dummy
+| extend IsAllowed = ipv4_is_match(httpRequest_clientIp_s, IPRange)
+| summarize IsInAllowedRange = max(IsAllowed) by httpRequest_clientIp_s
+| where IsInAllowedRange == true
+| project httpRequest_clientIp_s;
+// Query principal - excluindo IPs permitidos usando o operador !in
+AWS_WAF_LOGS_CL
+| where httpRequest_clientIp_s !in (IPsToExclude)
+// Agrupar e contar User-Agents distintos por IP a cada 5 minutos
+| summarize 
+    d_uas = dcount(httpRequest_headers_s) 
+    by httpRequest_clientIp_s, 
+       bin(TimeGenerated, 5m),
+       httpRequest_headers_s,
+       httpRequest_httpMethod_s,
+       httpRequest_country_s,
+       action_s
+// Filtrar apenas quando o número de User-Agents distintos excede o threshold
+| where d_uas >= threshold

@@ -1,0 +1,72 @@
+// ============================================================
+// [Defender XDR] Comunicacao C2 via Protocolo de Aplicacao
+// ============================================================
+//
+// Descricao:
+// Monitora eventos de rede do ambiente (DeviceNetworkEvents) envolvendo IPs reportados no MISP. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender XDR
+// Severidade:         High
+// MITRE Tactics:      CommandAndControl
+// MITRE Techniques:   T1071, T1095, T1090
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    7 dia(s)
+// Sigma equivalente:  comunicacao-c2-via-protocolo-de-aplicacao-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let List_IOCs = 7d;
+let MISP_IOCs = ThreatIntelIndicators
+    | where TimeGenerated > ago(List_IOCs)
+    | where SourceSystem == "MISP"
+    //| extend reportedby = extract(@",([^,]*),", 1, Tags)
+    | extend IOC_type = extract(@"(?:[^,]*?,){3}([^,]*)", 1, Tags)
+    | extend IOC = extract(@"value = '([^,]*)'\]", 1, Pattern)
+    | extend IOC_Description = Data.description
+    | extend reportedby = extract(@"by ([^ ]*) on", 1, tostring(Data.description))
+    | extend IOC_Modify = Data.modified
+    | where IOC !in ("8.8.4.4", "8.8.8.8", "1.0.0.1", "1.1.1.1", "157.240.12.53", "2.20.139.146", "163.116.223.195") //(reportado errado no misp,serviços validos não malicioso)
+    | where IOC !contains "147.185.133" //(Rede IPs Palo Alto reportado errado)
+    | where IOC !contains "147.185.132" //(Rede IPs Palo Alto reportado errado)
+    | where IOC !contains "198.235.24" //(Rede IPs Palo Alto reportado errado)
+    | where IOC !contains " 147.185.133" //(Rede IPs Palo Alto reportado errado)
+    | where IOC !contains " 162.216.149.233" //(Rede IPs google reportado errado)
+    | project IOC, IOC_type, IOC_Description, IOC_Modify, reportedby;
+DeviceNetworkEvents
+| where TimeGenerated > ago(1h)
+| extend RemoteIP_ = trim(@' ', RemoteIP)
+//| where ActionType in ("InboundConnectionAccepted","ConnectionSuccess") 
+| where ActionType contains "Success" or ActionType contains "Accepted"
+| where ipv4_is_private(RemoteIP) == false // Filtrar IPs privados no destino (RemoteIP)
+// Extrair a direção do AdditionalFields (se necessário, mas não essencial)
+| extend Direcao = extract("direction\\\":\\\"([^\\\"]*)", 1, tostring(AdditionalFields))
+| project-rename Event_RemoteIP = RemoteIP
+// 3. JOIN 
+| join kind=inner (MISP_IOCs) on $left.RemoteIP_ == $right.IOC
+// 4. resultados finais
+| project
+    TimeGenerated,
+    ActionType,
+    Direcao,
+    RemoteIP_,
+    IOC,
+    reportedby,
+    IOC_type,
+    DeviceName,
+    InitiatingProcessFileName,
+    IOC_Description,
+    IOC_Modify
+| summarize count()
+    by
+    DeviceName,
+    ActionType,
+    IOC,
+    InitiatingProcessFileName,
+    tostring(IOC_Description),
+    tostring(reportedby),
+    tostring(IOC_Modify)
+| where count_ > 100
+//exceção de recorrencias de IPs já bloqueados
+| where IOC !in ("138.199.8.193", "13.107.246.33", "13.107.213.44", "13.107.246.33", "34.104.35.123", "93.174.93.12", "79.124.40.174", "34.41.139.193")

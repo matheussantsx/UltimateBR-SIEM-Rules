@@ -1,0 +1,32 @@
+// ============================================================
+// [Defender XDR] Comunicacao C2 - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Caso de uso identifica o uso das aplicações Whatsapp e Telegram em sua versão de desktop (.exe). Adversários podem usar serviços como Telegram e WhatsApp para enviar ou receber dados de sistemas comprometidos. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender XDR
+// Severidade:         Medium
+// MITRE Tactics:      CommandAndControl
+// MITRE Techniques:   T1102
+// Recorrencia (run):  12 hora(s)
+// Janela de dados:    12 hora(s)
+// Sigma equivalente:  comunicacao-c2-comportamento-anomalo-7.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceProcessEvents
+| where FileName in ("WhatsApp.exe", "Telegram.exe")
+| where FolderPath contains "Program Files" and (FolderPath contains "WhatsApp" or FolderPath contains "Telegram")
+| project-reorder
+    Timestamp,
+    DeviceName,
+    InitiatingProcessAccountName,
+    FileName,
+    FolderPath,
+    AccountName,
+    AccountUpn
+//| summarize count() by DeviceName, InitiatingProcessAccountName, FileName, FolderPath, AccountName, AccountUpn
+| summarize count() by AccountUpn, FileName, DeviceName, FolderPath

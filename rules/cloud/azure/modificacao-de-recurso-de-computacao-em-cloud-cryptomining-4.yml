@@ -1,0 +1,47 @@
+title: "[Azure] Modificacao de Recurso de Computacao em Cloud - Cryptomining"
+id: 5cd42aab-9069-40e7-b345-60d6da62b388
+status: experimental
+description: |
+  Identifica a criacao de large size or expensive VMs (with GPUs or with a large numero de virtual CPUs) no Azure. An Adversario pode criar novas ou atualizar existentes maquinas virtuais to evadir defesas or use them for fins de cryptomining. For Windows/Linux Vm tamanhos, see https://docs.microsoft.com/azure/virtual-machines/windows/tamanhos Azure VM Naming Conventions, see https://docs.microsoft.com/azure/virtual-machines/vm-naming-conventions
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1578
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 5 minuto(s)
+# Janela de dados (queryPeriod / lookup): 5 minuto(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let tokens = dynamic(["416","208","192","128","120","96","80","72","64","48","44","40","nc12","nc24","nv24"]);
+  let operationList = dynamic(["microsoft.compute/virtualmachines/write", "microsoft.resources/deployments/write"]);
+  AzureActivity
+  | where OperationNameValue in~ (operationList)
+  | where ActivityStatusValue startswith "Accept"
+  | where Properties has 'vmSize'
+  | extend parsed_property= parse_json(tostring((parse_json(Properties).responseBody))).properties
+  | extend vmSize = tostring((parsed_property.hardwareProfile).vmSize)
+  | mv-apply token=tokens to typeof(string) on (where vmSize contains token)
+  | extend ComputerName = tostring((parsed_property.osProfile).computerName)
+  | project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ComputerName, vmSize
+  | extend Name = tostring(split(Caller,'@',0)[0]), UPNSuffix = tostring(split(Caller,'@',1)[0])

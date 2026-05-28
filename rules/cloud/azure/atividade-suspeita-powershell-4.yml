@@ -1,0 +1,49 @@
+title: "[Azure] Atividade Suspeita - PowerShell"
+id: 864f6a64-0577-40b1-b844-1c9f289c93fd
+status: experimental
+description: |
+  consulta Monitora a criacao de files associados com screenshots in user directories. Screenshots can used by adversaries to collect sensitive information displayed on screen, como credentials, e-mails or documents. This Detecta focuses on files with common image extensions and analyzes initiating processes related to legitimate capture tools or scripts that can used for automated captures. threshold: 5 captures in 5 minutes <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/10/06
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.collection
+  - attack.t1113
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de Screen Capture
+  DeviceFileEvents
+  | where TimeGenerated >= ago(5m)
+  | where FileName matches regex @".*\.png|.*\.jpeg|.*\.jpg|.*\.bmp|.*\.gif|.*\.tiff|.*\.webp"
+  | where FolderPath startswith "C:\\Users\\"
+  | where InitiatingProcessFileName in ("explorer.exe", "mspaint.exe", "snippingtool.exe", "powershell.exe")
+      or InitiatingProcessCommandLine has_any ("PrintWindow", "CopyFromScreen", "ScreenCapture")
+  | extend IsSuspicious = iff(InitiatingProcessFileName in ("powershell.exe", "cmd.exe") 
+      or InitiatingProcessCommandLine contains "screenshot", true, false)
+  | where IsSuspicious
+  | project TimeGenerated, DeviceName, FileName, FolderPath, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessAccountName, IsSuspicious
+  | order by TimeGenerated desc
+  | summarize count() by DeviceName, FolderPath, InitiatingProcessAccountName
+  | where count_ >= 5

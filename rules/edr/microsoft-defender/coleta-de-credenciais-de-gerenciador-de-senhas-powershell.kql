@@ -1,0 +1,26 @@
+// ============================================================
+// [Defender Endpoint] Coleta de Credenciais de Gerenciador de Senhas - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta Monitora activities that indicate an tentativas to extract credentials stored in browsers como Chrome, Firefox and Edge. Adversaries can use malicioso tools or commands to access sensitive files related to login data (como Login Data and Local State) that stored locally. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      CredentialAccess
+// MITRE Techniques:   T1555
+// Recorrencia (run):  5 minuto(s)
+// Janela de dados:    5 minuto(s)
+// Sigma equivalente:  coleta-de-credenciais-de-gerenciador-de-senhas-powershell.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Detecção avançada de tentativa de acesso a credenciais armazenadas em navegadores
+DeviceProcessEvents
+| where InitiatingProcessFileName in ("powershell.exe", "cmd.exe", "python.exe", "chrome.exe", "firefox.exe", "msedge.exe")
+| where InitiatingProcessCommandLine has_any ("Local State", "Login Data", "PasswordVault", "Password Manager")
+| extend IsSuspiciousTool = iff(FileName in ("lsass.exe", "mimikatz.exe", "procmon.exe"), true, false)
+| project TimeGenerated, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessAccountName, FolderPath, IsSuspiciousTool
+| order by TimeGenerated desc

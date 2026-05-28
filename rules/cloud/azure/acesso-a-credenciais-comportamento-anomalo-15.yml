@@ -1,0 +1,101 @@
+title: "[Azure] Acesso a Credenciais - Comportamento Anomalo"
+id: 4a556f4e-de94-408d-a8c9-bcd6ed413d76
+status: experimental
+description: |
+  This consulta Identifica instances onde Service Principal credentials were added to an application by one user after application was granted admin consent rights by another user. If a threat actor obtains access to an conta with sufficient privileges and adds alternate authentication material triggering this evento, threat actor can now authenticate as Application or Service Principal using this credential. Additional information on OAuth Credential Grants can encontrados em RFC 6749 Section 4.4 or https://docs.microsoft.com/azure/active-directory/develop/v2-oauth2-client-creds-grant-flow. For further information on AuditLogs please see https://docs.microsoft.com/azure/active-directory/reports-Monitora/reference-audit-activities
+author: UltimateBR-SIEM-Rules
+date: 2024/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.defense_evasion
+  - attack.t1550
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 2 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let auditLookbackStart = 2d;
+  let auditLookbackEnd = 1d;
+  AuditLogs
+  | where TimeGenerated >= ago(auditLookbackStart)
+  | where OperationName =~ "Consent to application" 
+  | where Result =~ "success"
+  | mv-apply TargetResource = TargetResources on 
+    (
+        where TargetResource.type =~ "ServicePrincipal"
+        | extend targetResourceName = tostring(TargetResource.displayName),
+                 targetResourceID = tostring(TargetResource.id),
+                 targetResourceType = tostring(TargetResource.type),
+                 targetModifiedProp = TargetResource.modifiedProperties
+    )
+  | mv-apply Property = targetModifiedProp on 
+    (
+        where Property.displayName =~ "ConsentContext.IsAdminConsent"
+        | extend isAdminConsent = trim(@'"',tostring(Property.newValue))
+    )
+  | mv-apply Property = targetModifiedProp on 
+    (
+        where Property.displayName =~ "ConsentAction.Permissions"
+        | extend Consent_Permissions = trim(@'"',tostring(Property.newValue))
+    )
+  | mv-apply Property = targetModifiedProp on 
+    (
+        where Property.displayName =~ "TargetId.ServicePrincipalNames"
+        | extend Consent_ServicePrincipalNames = tostring(extract_all(@"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",trim(@'"',tostring(Property.newValue)))[0])
+    )
+  | extend Consent_InitiatingUserOrApp = iff(isnotempty(InitiatedBy.user.userPrincipalName),tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend Consent_InitiatingIpAddress = iff(isnotempty(InitiatedBy.user.ipAddress), tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  | join ( 
+  AuditLogs
+  | where TimeGenerated  >= ago(auditLookbackEnd)
+  | where OperationName =~ "Add service principal credentials"
+  | where Result =~ "success"
+  | mv-apply TargetResource = TargetResources on 
+    (
+        where TargetResource.type =~ "ServicePrincipal"
+        | extend targetResourceName = tostring(TargetResource.displayName),
+                 targetResourceID = tostring(TargetResource.id),
+                 targetModifiedProp = TargetResource.modifiedProperties
+    )
+  | mv-apply Property = targetModifiedProp on 
+    (
+        where Property.displayName =~ "KeyDescription"
+        | extend Credential_KeyDescription = trim(@'"',tostring(Property.newValue))
+    )
+  | mv-apply Property = targetModifiedProp on 
+    (
+        where Property.displayName =~ "Included Updated Properties"
+        | extend UpdatedProperties = trim(@'"',tostring(Property.newValue))
+    )
+  | mv-apply Property = targetModifiedProp on 
+    (
+        where Property.displayName =~ "TargetId.ServicePrincipalNames"
+        | extend Credential_ServicePrincipalNames = tostring(extract_all(@"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",trim(@'"',tostring(Property.newValue)))[0])
+    )
+  | extend Credential_InitiatingUserOrApp = iff(isnotempty(InitiatedBy.user.userPrincipalName),tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend Credential_InitiatingIpAddress = iff(isnotempty(InitiatedBy.user.ipAddress), tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  ) on targetResourceName, targetResourceID
+  | extend TimeConsent = TimeGenerated, TimeCred = TimeGenerated1
+  | where TimeConsent < TimeCred 
+  | project TimeConsent, TimeCred, Consent_InitiatingUserOrApp, Credential_InitiatingUserOrApp, targetResourceName, targetResourceType, isAdminConsent, Consent_ServicePrincipalNames, Credential_ServicePrincipalNames, Consent_Permissions, Credential_KeyDescription, Consent_InitiatingIpAddress, Credential_InitiatingIpAddress
+  | extend timestamp = TimeConsent, Name = tostring(split(Credential_InitiatingUserOrApp,'@',0)[0]), UPNSuffix = tostring(split(Credential_InitiatingUserOrApp,'@',1)[0])

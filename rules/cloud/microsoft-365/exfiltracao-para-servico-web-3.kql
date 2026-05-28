@@ -1,0 +1,43 @@
+// ============================================================
+// [Microsoft 365] Exfiltracao para Servico Web
+// ============================================================
+//
+// Descricao:
+// Creation date: <TICKET_ID> update: Identificar atividades de acesso e download de arquivos ou documentos armazenados no SharePoint ou OneDrive realizadas por contas externas ao domínio corporativo (fora dos domínios "<DOMINIO_INTERNO>", "<CLIENTE>.com.br" ou "bb.com.br"). Ajuste de correção <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Microsoft 365 / Office Activity
+// Severidade:         Low
+// MITRE Tactics:      Exfiltration
+// MITRE Techniques:   T1030, T1537, T1567
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  exfiltracao-para-servico-web-3.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+OfficeActivity
+| where OfficeWorkload in ("SharePoint", "OneDrive")
+| where Operation in ("FileDownloaded",
+"CompanyLinkUsed",
+"SharingLinkUsed",
+"AddedToSharingLink",
+"SecureLinkUsed")
+| where isnotempty(UserId)
+| where not(UserId has_any ("<DOMINIO_INTERNO>", "<CLIENTE>.com.br", "bb.com.br"))
+| where UserId <> "app@sharepoint" //conta de serviço usada pelo SharePoint para executar ações automatizadas
+| extend ClientApp = tostring(AppAccessContext.ClientAppName) 
+| project-reorder
+    TimeGenerated,
+    UserId,
+    Operation,
+    ClientIP,
+    SourceFileName,
+    SourceFileExtension,
+    SourceRelativeUrl,
+    Site_Url,
+    OfficeWorkload,
+    UserAgent,
+    ClientApp
+| summarize count() by UserId,Operation, ClientIP, OfficeWorkload, SourceRelativeUrl

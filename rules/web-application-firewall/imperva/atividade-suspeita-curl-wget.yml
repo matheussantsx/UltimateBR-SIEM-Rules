@@ -1,0 +1,91 @@
+title: "[Imperva WAF] Atividade Suspeita - Curl/Wget"
+id: 1cfbbfd6-4cc9-45f8-89aa-3c3dc604e271
+status: experimental
+description: |
+  rule Detecta possible attack tentativas Detecta by Imperva that were not blocked. following alert Detecta anomalous commands in consulta string, que may an indication de an attacker that were not blocked by WAF, however they categorized by it with name de attack. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/08/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.initial_access
+  - attack.t0819
+logsource:
+  product: imperva
+  service: waf
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'imperva'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Imperva | Produto: Imperva WAF
+# --------------------------------------------------------------
+kql: |
+  // Obter os ranges da watchlist de IPs conhecidos/confiáveis
+  let AllowedRanges = _GetWatchlist('<WATCHLIST_UNIQUEWATCHLISTWAF_CUSTOMIZAR>')
+  | project IPRange = column_ifexists("SearchKey", column_ifexists("IPRange", ""))
+  | where isnotempty(IPRange);
+  // Coletando todos os IPs que não estão nos ranges permitidos
+  let FilteredIPs = ImpervaWAFCloud
+  | where DvcAction !startswith ("REQ_BLOCKED_")
+  | where (HttpStatusCode startswith "2" or HttpStatusCode startswith "3")
+  | where QueryString has_any ("ping","wget","gcc","rout","%2fetc%2fpasswd","%2fetc%2fshadow","whoami","phpinfo","%2fbin%2fbash","exec(","python","uname","systeminfo","hostname","ifconfig","%2e%2e%2f","%2e%2e/","..%2f","%2e%2e%5c","%2e%2e\\","..%5c","%252e%252e%255c","..%255c","..%c0%af","..%c1%9c")
+  | distinct SrcIpAddr
+  | extend IsInAllowedRange = false
+  | join kind=leftouter (
+      AllowedRanges 
+      | extend dummy = 1
+      | join kind=inner (
+          ImpervaWAFCloud
+          | where DvcAction !startswith ("REQ_BLOCKED_")
+          | where (HttpStatusCode startswith "2" or HttpStatusCode startswith "3")
+          | where QueryString has_any ("ping","wget","gcc","rout","%2fetc%2fpasswd","%2fetc%2fshadow","whoami","phpinfo","%2fbin%2fbash","exec(","python","uname","systeminfo","hostname","ifconfig","%2e%2e%2f","%2e%2e/","..%2f","%2e%2e%5c","%2e%2e\\","..%5c","%252e%252e%255c","..%255c","..%c0%af","..%c1%9c")
+          | distinct SrcIpAddr
+          | extend dummy = 1
+      ) on dummy
+      | project SrcIpAddr, IPRange, IsMatch = ipv4_is_match(SrcIpAddr, IPRange)
+      | summarize IsAllowed = max(IsMatch) by SrcIpAddr
+      | where IsAllowed == true
+  ) on SrcIpAddr
+  | where isempty(IsAllowed)
+  | project SrcIpAddr;
+  // Query principal com exclusão dos IPs permitidos da watchlist
+  ImpervaWAFCloud
+  | where DvcAction !startswith ("REQ_BLOCKED_")
+  | where (HttpStatusCode startswith "2" or HttpStatusCode startswith "3") // with 2 Satisfactory answers. With 3 Redirects
+  | where QueryString has_any ("ping","wget","gcc","rout","%2fetc%2fpasswd","%2fetc%2fshadow","whoami","phpinfo","%2fbin%2fbash","exec(","python","uname","systeminfo","hostname","ifconfig","%2e%2e%2f","%2e%2e/","..%2f","%2e%2e%5c","%2e%2e\\","..%5c","%252e%252e%255c","..%255c","..%c0%af","..%c1%9c")
+  // Filtrar apenas IPs que não estão na watchlist de permitidos
+  | join kind=inner (FilteredIPs) on SrcIpAddr
+  // Agrupamento e sumarização
+  | summarize 
+      FirstEvent = min(TimeGenerated), 
+      lastEvent = max(TimeGenerated), 
+      ListQuerysAnomalous = make_set(QueryString), 
+      CountEvents = count() 
+      by SrcIpAddr,
+         Country,
+         EventVendor,
+         EventProduct,
+         DvcAction,
+         NetworkApplicationProtocol,
+         HttpStatusCode,
+         HttpRequestMethod,
+         AccountName,
+         BrowserType,
+         ClientApp,
+         AttackName,
+         UrlOriginal,
+         DstIpAddr,
+         DstPortNumber

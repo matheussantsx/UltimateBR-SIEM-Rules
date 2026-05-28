@@ -1,0 +1,45 @@
+// ============================================================
+// [Entra ID] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Identifica IPs with falho tentativas to sign in to one or more disabled contas signed in successfully to another conta. Referencias: https://docs.microsoft.com/azure/active-directory/reports-Monitora/reference-sign-ins-error-codes 50057 - User conta e disabled. conta has been disabled by an administrator.
+//
+// Provider:           Microsoft - Entra ID (Azure AD)
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, Persistence
+// MITRE Techniques:   T1078, T1098
+// Recorrencia (run):  1 dia(s)
+// Janela de dados:    1 dia(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let aadFunc = (tableName:string){
+table(tableName)
+| where ResultType == "50057" 
+| where ResultDescription == "User account is disabled. The account has been disabled by an administrator." 
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), disabledAccountLoginAttempts = count(), 
+disabledAccountsTargeted = dcount(UserPrincipalName), applicationsTargeted = dcount(AppDisplayName), disabledAccountSet = makeset(UserPrincipalName), 
+applicationSet = makeset(AppDisplayName) by IPAddress, Type
+| order by disabledAccountLoginAttempts desc
+| join kind= leftouter (
+    // Consider these IPs suspicious - and alert any related  successful sign-ins
+    SigninLogs
+    | where ResultType == 0
+    | summarize successfulAccountSigninCount = dcount(UserPrincipalName), successfulAccountSigninSet = makeset(UserPrincipalName, 15) by IPAddress, Type
+    // Assume IPs associated with sign-ins from 100+ distinct user accounts are safe
+    | where successfulAccountSigninCount < 100
+) on IPAddress  
+// IPs from which attempts to authenticate as disabled user accounts originated, and had a non-zero success rate for some other account
+| where isnotempty(successfulAccountSigninCount)
+| project StartTime, EndTime, IPAddress, disabledAccountLoginAttempts, disabledAccountsTargeted, disabledAccountSet, applicationSet, 
+successfulAccountSigninCount, successfulAccountSigninSet, Type
+| order by disabledAccountLoginAttempts
+| extend timestamp = StartTime, IPCustomEntity = IPAddress
+};
+let aadSignin = aadFunc("SigninLogs");
+let aadNonInt = aadFunc("AADNonInteractiveUserSignInLogs");
+union isfuzzy=true aadSignin, aadNonInt

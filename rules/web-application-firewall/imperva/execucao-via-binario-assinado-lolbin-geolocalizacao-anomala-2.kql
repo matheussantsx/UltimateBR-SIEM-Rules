@@ -1,0 +1,30 @@
+// ============================================================
+// [Imperva WAF] Execucao via Binario Assinado (LOLBin) - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Multiple requests from a single IPs with ClientAPP type Bot - Detecta concurrent conexoes de IPs with Bot-type applications permitidos pelo Firewall in WAF imperva. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Imperva - Imperva WAF
+// Severidade:         Medium
+// MITRE Tactics:      DefenseEvasion, Persistence
+// MITRE Techniques:   T1205, T1218
+// Recorrencia (run):  30 minuto(s)
+// Janela de dados:    2 hora(s)
+// Sigma equivalente:  execucao-via-binario-assinado-lolbin-geolocalizacao-anomala-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let IOC_CSIRT = (
+ThreatIntelligenceIndicator
+| where isnotempty(NetworkIP)
+| summarize by NetworkIP);
+ImpervaWAFCloud
+| where QueryString contains @'admin' and QueryString !contains @"type\=js3&sn\"
+| where not(ipv4_is_private(SrcIpAddr)) and SrcIpAddr !in ('0.0.0.0', '127.0.0.1') and DvcAction has "REQ_PASSED" and ClientApp contains "Bot"
+| extend IoC_in_MISP_CSIRT = iff((SrcIpAddr in (IOC_CSIRT)),"Yes","Not watched")
+| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Total_connections = count() by SrcIpAddr,TimeGenerated, EventProduct,DvcAction,NetworkApplicationProtocol,ClientApp, Country, City, HttpStatusCode,AccountName,HttpRequestMethod,DstIpAddr,DstDomainHostname,DstPortNumber,QueryString,IoC_in_MISP_CSIRT
+|project-reorder TimeGenerated,EventProduct,SrcIpAddr,NetworkApplicationProtocol,DvcAction,Country,City,ClientApp,DstIpAddr,DstPortNumber,DstDomainHostname,QueryString
+| where Total_connections > 5

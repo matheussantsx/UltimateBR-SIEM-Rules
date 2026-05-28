@@ -1,0 +1,41 @@
+// ============================================================
+// [Defender Endpoint] Movimento Lateral - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// Monitora network events and processes to Identifica possible SSH Hijacking. Adversaries can hijack existentes SSH sessions to gain unauthorized access to remote systems, using valid credentials that already available. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      LateralMovement
+// MITRE Techniques:   T1563
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  movimento-lateral-comportamento-anomalo.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Detecção avançada de SSH Hijacking
+DeviceNetworkEvents
+| where Protocol == "Tcp"
+| where ActionType in ("NetworkConnectionSuccess", "RemoteSessionConnected")
+| where RemotePort == 22
+| extend DestinationIP = RemoteIP, DestinationPort = RemotePort, SourceIP = LocalIP
+| join kind=inner (
+    DeviceProcessEvents
+    | where ProcessCommandLine has_any ("ssh", "scp", "sftp") // Identifica comandos relacionados a SSH
+    | project TimeGenerated, DeviceName, ProcessCommandLine, InitiatingProcessAccountName
+    )
+    on $left.DeviceName == $right.DeviceName// and $left.TimeGenerated == $right.TimeGenerated
+| project
+    TimeGenerated,
+    DeviceName,
+    DestinationIP,
+    DestinationPort,
+    SourceIP,
+    ProcessCommandLine,
+    InitiatingProcessAccountName,
+    ActionType
+| order by TimeGenerated desc

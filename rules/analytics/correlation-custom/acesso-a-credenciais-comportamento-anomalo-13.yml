@@ -1,0 +1,52 @@
+title: "[Correlacao] Acesso a Credenciais - Comportamento Anomalo"
+id: 80f68e5c-d8a0-4659-af04-57c38295dc00
+status: experimental
+description: |
+  Detecta when unconstrained kerberos delegation e enabled on a computer object. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/09/20
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+  - attack.t1558
+logsource:
+  product: azure
+  service: sentinel-custom
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Correlacao Customizada
+# --------------------------------------------------------------
+kql: |
+  // Detects when unconstrained Kerberos delegation is enabled on a computer object.
+  SecurityEvent
+  | where EventID == 4742 // Detects the unconstrained Kerberos delegation change
+  | parse EventData with * 'NewUacValue">' NewUacValue '</Data>' *
+  | parse EventData with * 'TargetUserName">' ComputerName '</Data>' *
+  | parse EventData with * 'SubjectUserName">' Actor '</Data>' *
+  | where NewUacValue == "0x2080" // Unconstrained delegation indicator
+  | project TimeGenerated, ComputerName, Actor, NewUacValue
+  | join kind=leftouter (
+      IdentityInfo // Correlate to get more details about the user performing the action
+      | summarize by AccountDisplayName, AccountUPN, AccountDomain
+  ) on $left.Actor == $right.AccountDisplayName
+  | join kind=leftouter (
+      DeviceInfo // Correlate to get more details about the computer object
+      | summarize by DeviceName, DeviceType
+  ) on $left.ComputerName == $right.DeviceName
+  | project TimeGenerated, ComputerName, Actor, AccountUPN, AccountDomain, DeviceType, UnconstrainedDelegationEnabled = iff(NewUacValue == "0x2080", "True", "False")

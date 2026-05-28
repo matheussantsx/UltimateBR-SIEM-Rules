@@ -1,0 +1,58 @@
+title: "[Syslog] Movimento Lateral via Servicos Remotos"
+id: 18f2028d-7213-4138-a8b5-e98cdc60a770
+status: experimental
+description: |
+  Monitora os eventos de alertas de severidade high do Akamai GuardiCore via syslog. <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2026/01/19
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.lateral_movement
+  - attack.command_and_control
+  - attack.execution
+  - attack.t1021
+  - attack.t1090
+  - attack.t1059
+logsource:
+  product: linux
+  service: syslog
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'linux'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 10 minuto(s)
+# Janela de dados (queryPeriod / lookup): 10 minuto(s)
+# Severidade original: Medium
+# Vendor: Generico | Produto: Syslog (Generic Data Collector)
+# --------------------------------------------------------------
+kql: |
+  Syslog
+  | where SyslogMessage startswith "severity security incident"
+  | extend URL_Alert = extract(@'URL\: ([^#]*)', 1, SyslogMessage)
+  | extend Description = extract(@'Description\: ([^#]*)', 1, SyslogMessage)
+  | extend Severity = extract(@'Severity\: ([^#]*)', 1, SyslogMessage)
+  | extend StartTime = extract(@'Start Time\: ([^#]*)', 1, SyslogMessage)
+  | extend EndTime = extract(@'End Time\: ([^#]*)', 1, SyslogMessage)
+  | extend Source = extract(@'Affected Assets:#\d{3}(?<IP>[^#]*)#\d{3}(?<Hostname>[^#]*)', 1, SyslogMessage)
+  | extend Destination = extract(@'Affected Assets:#\d{3}(?<IP>[^#]*)#\d{3}(?<Hostname>[^#]*)', 2, SyslogMessage)
+  | extend Label1 = extract(@'Rede\: ([^#]*)', 1, SyslogMessage)
+  | extend Label2 = extract(@'rede\: ([^#]*)', 1, SyslogMessage)
+  | extend AwsOwnerID = extract(@'AWS Owner ID\: ([^#]*)', 1, SyslogMessage)
+  | extend Grupo_HostDestino = extract(@'Env\: ([^#]*)', 1, SyslogMessage)
+  | extend projetoTag1 = extract(@'#012projeto\: ([^#]*)',1, SyslogMessage)
+  | extend projetoTag2 = extract(@'#012projeto\: ([^#]*)',2, SyslogMessage)
+  | extend Tags = extract(@'Tags\: ([^#]*)', 1, SyslogMessage)
+  | extend Sumary = extract(@'#0121\. ([^#]*)',1, SyslogMessage)
+  | extend Sumary2 = extract(@'#0122\. ([^#]*)',1, SyslogMessage)
+  | where isnotempty(Source) or isnotempty(Destination)

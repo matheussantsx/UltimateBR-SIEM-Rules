@@ -1,0 +1,49 @@
+// ============================================================
+// [AD / Windows] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Identifica when a non-whitelisted privileged conta renames another conta on DA. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Medium
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1078
+// Recorrencia (run):  2 hora(s)
+// Janela de dados:    4 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-17.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let TiempoIntentoDeSesion = ago(2h);
+let AdminWhiteList = (_GetWatchlist('<WATCHLIST_ADMINCREATEUSER_CUSTOMIZAR>') | project SearchKey);
+SecurityEvent
+| where TimeGenerated >= TiempoIntentoDeSesion 
+| where EventID == 4781 // 4781 - Account renamed
+| extend EvData = parse_xml(EventData)
+| extend EventDetail = EvData.EventData.Data
+| extend OldTargetUserName = EventDetail.[0].["#text"] 
+| extend NewTargetUserName = EventDetail.[1].["#text"]
+| extend TargetDomainName = EventDetail.[2].["#text"]
+| extend PrivilegeList = EventDetail.[8].["#text"]
+| extend Description = "Identifica quando uma conta é renomeada."
+| project
+    TimeGenerated,
+    TargetUserName,
+    AccountType,
+    Computer,
+    WorkstationName,
+    Activity,
+    IpAddress,
+    NewProcessName,
+    ParentProcessName,
+    Process,
+    SubjectAccount,
+    AdminAcount=SubjectUserName,
+    OldTargetUserName,
+    NewTargetUserName,
+    TargetDomainName,
+    PrivilegeList, Description
+| where AdminAcount !in (AdminWhiteList) and NewTargetUserName !startswith @"#"

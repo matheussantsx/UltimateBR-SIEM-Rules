@@ -1,0 +1,64 @@
+title: "[Entra ID] Modificacao de Conta para Persistencia"
+id: cde6c71b-e1f3-4de6-bb01-6b2e7de3684f
+status: experimental
+description: |
+  This Alerta quando a user e added to any de Privileged Groups. For further information on AuditLogs please see https://docs.microsoft.com/azure/active-directory/reports-Monitora/reference-audit-activities. For Administrator role permissions no Azure Active Directory please see https://docs.microsoft.com/azure/active-directory/usuarios-groups-roles/directory-assign-admin-roles
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1098
+  - attack.t1078
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  let OperationList = dynamic(["Add member to role","Add member to role in PIM requested (permanent)"]);
+  let PrivilegedGroups = dynamic(["UserAccountAdmins","PrivilegedRoleAdmins","TenantAdmins"]);
+  AuditLogs
+  | where LoggedByService =~ "Core Directory"
+  | where Category =~ "RoleManagement"
+  | where OperationName in~ (OperationList)
+  | mv-expand TargetResources
+  | extend modProps = parse_json(TargetResources).modifiedProperties
+  | mv-expand bagexpansion=array modProps
+  | evaluate bag_unpack(modProps)
+  | extend displayName = column_ifexists("displayName", "NotAvailable"), newValue = column_ifexists("newValue", "NotAvailable")
+  | where displayName =~ "Role.WellKnownObjectName"
+  | extend DisplayName = displayName, GroupName = replace('"','',newValue)
+  | extend initByApp = parse_json(InitiatedBy).app, initByUser = parse_json(InitiatedBy).user
+  | extend AppId = initByApp.appId, 
+  InitiatedByDisplayName = case(isnotempty(initByApp.displayName), initByApp.displayName, isnotempty(initByUser.displayName), initByUser.displayName, "not available"),
+  ServicePrincipalId = tostring(initByApp.servicePrincipalId),
+  ServicePrincipalName = tostring(initByApp.servicePrincipalName),
+  UserId = initByUser.id,
+  UserIPAddress = initByUser.ipAddress,
+  UserRoles = initByUser.roles,
+  UserPrincipalName = tostring(initByUser.userPrincipalName)
+  | where GroupName in~ (PrivilegedGroups)
+  // If you want to still alert for operations from PIM, remove below filtering for MS-PIM.
+  //| where InitiatedByDisplayName != "MS-PIM"
+  | project TimeGenerated, AADOperationType, Category, OperationName, AADTenantId, AppId, InitiatedByDisplayName, ServicePrincipalId, ServicePrincipalName, DisplayName, GroupName, UserId, UserIPAddress, UserRoles, UserPrincipalName
+  | extend timestamp = TimeGenerated, AccountCustomEntity = case(isnotempty(ServicePrincipalName), ServicePrincipalName, isnotempty(ServicePrincipalId), ServicePrincipalId, isnotempty(UserPrincipalName), UserPrincipalName, "not available")

@@ -1,0 +1,52 @@
+title: "[Azure] Uso Suspeito de Conta Valida - Criacao de Conta"
+id: d1c90ea1-e8f2-4316-9ab8-f837f8b95bd7
+status: experimental
+description: |
+  Conditional Access Policy Modified by New User - This case Monitora quando a non seen user alter condiditional access policy. Revision update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/08/29
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.t1078
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  let known_users = (AuditLogs
+      | where TimeGenerated between(ago(14d)..ago(1d))
+      | where OperationName has "conditional access policy"
+      | where Result =~ "success"
+      | extend userPrincipalName = tostring(parse_json(tostring(InitiatedBy.user)).userPrincipalName)
+      | summarize by userPrincipalName);
+      AuditLogs
+      | where TimeGenerated > ago(1d)
+      | where OperationName has "conditional access policy"
+      | where Result =~ "success"
+      | extend userPrincipalName = tostring(parse_json(tostring(InitiatedBy.user)).userPrincipalName)
+      | extend CAPolicyName = tostring(TargetResources[0].displayName)
+      | extend ipAddress = tostring(parse_json(tostring(InitiatedBy.user)).ipAddress)
+      | where userPrincipalName !in (known_users)
+      | extend NewPolicyValues = TargetResources[0].modifiedProperties[0].newValue
+      | extend OldPolicyValues = TargetResources[0].modifiedProperties[0].oldValue
+      | project-reorder TimeGenerated, OperationName, CAPolicyName, userPrincipalName, ipAddress, NewPolicyValues, OldPolicyValues

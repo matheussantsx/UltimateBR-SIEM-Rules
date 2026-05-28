@@ -1,0 +1,59 @@
+title: "[Orca Security] Tentativa de Apagar Indicadores e Logs"
+id: e5bd6e51-7753-4bea-8c3c-bdc4d8f160e6
+status: experimental
+description: |
+  Detecta critical-severity alerts related to "file changes on AWS contas," specifically within PCI contas, as reported by Orca Security. These alerts triggered when unauthorized or unexpected modifications Detecta in critical files, potentially indicating malicioso activity, misconfigurations, or policy violations within cloud environment. This use case parses essential information from alert entities, including AWS conta name, resource identifiers (como hostname and VM ID), Orca risk score, asset tags, and metadata. It also retrieves contextual details como type de file change, asset state, and associated recommendations to support further investigation and remediation. <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/06/03
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.impact
+  - attack.t1630
+  - attack.t1070
+  - attack.t1565
+logsource:
+  product: orca
+  service: alerts
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'orca'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 15 minuto(s)
+# Janela de dados (queryPeriod / lookup): 30 minuto(s)
+# Severidade original: High
+# Vendor: Orca Security | Produto: Orca Cloud Security
+# --------------------------------------------------------------
+kql: |
+  OrcaAlerts_CL
+  | where description_s == "File Integrity"
+  | where account_name_s == "<TOKEN_CLIENTE> PCI"
+  | where risk_level_s == "critical"
+  | project 
+      TimeGenerated,
+      time_t,
+      asset_hostname_s,
+      vm_id_s,
+      orca_score_d,
+      asset_tags_info_list_s,
+      asset_name_s,
+      asset_type_s,
+      asset_state_s,
+      status_s,
+      risk_level_s,
+      description_s,
+      details_s,
+      recommendation_s,
+      account_name_s,
+      findings_s

@@ -1,0 +1,51 @@
+title: "[Defender Endpoint] Atividade Suspeita - PowerShell"
+id: 388d43c8-9188-4730-82a8-17887f997d7e
+status: experimental
+description: |
+  DToken Impersonation/Theft technique (T1134) occurs when a process obtains or manipulates security tokens from other usuarios in order to perform actions as if it were that user, often an administrator. This can occur, for example, when commands como setpriv or impersonate used, allowing attacker to assume identity de another usuarios em order to escalate privileges or carry out malicioso activities. This KQL consulta e configured to Detecta commands that indicate that a process e trying to manipulate or obtain tokens, que e a typical indication de this technique. This includes: Setpriv or impersonate commands, que used for manipulating privileges or tokens. use de common processes that manipulate tokens or perform actions with elevated privileges, como powershell.exe, cmd.exe, whoami.exe, rundll32.exe, and explorer.exe. Specific command parameters como /token, /user, /impersonate, or /elevate, que often used in privilege escalation techniques and token theft. This Detecta focus on: "impersonate" or "elevate" (direct privilege escalation tentativas) and "setpriv" (modification de privileges, que can indicate staged escalation). Revision Update: <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/02/26
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.defense_evasion
+  - attack.privilege_escalation
+  - attack.t1134
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  DeviceProcessEvents
+  | where FileName in ("powershell.exe", "cmd.exe", "whoami.exe", "rundll32.exe", "explorer.exe") 
+  | where ProcessCommandLine matches regex @"\b(create|impersonate|setpriv|token)\b"
+  | where ProcessCommandLine has_any ("/token", "/user", "/impersonate", "/elevate") 
+  | where InitiatingProcessFileName in ("powershell.exe", "cmd.exe", "explorer.exe", "services.exe") 
+  | project TimeGenerated, DeviceName, InitiatingProcessFileName, ProcessCommandLine, ReportId, FileName, InitiatingProcessAccountName, InitiatingProcessParentFileName, InitiatingProcessFolderPath, ActionType, InitiatingProcessTokenElevation
+  | extend AlertSeverity = case(
+      ProcessCommandLine has "impersonate" or ProcessCommandLine has "elevate", "High",
+      ProcessCommandLine has "setpriv", "Medium",
+      ProcessCommandLine has "token", "Low",
+      "Informational"
+    )
+  | where AlertSeverity == "Medium" or AlertSeverity == "High"
+  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), count() 
+    by DeviceName, InitiatingProcessFileName, ProcessCommandLine, InitiatingProcessAccountName, InitiatingProcessParentFileName, InitiatingProcessFolderPath, ActionType, InitiatingProcessTokenElevation

@@ -1,0 +1,31 @@
+// ============================================================
+// [Defender Endpoint] Exfiltracao para Servico Web - PowerShell
+// ============================================================
+//
+// Descricao:
+// This consulta Detecta potentially suspeito executions de time-related commands (tzutil.exe, w32tm.exe, net.exe, date.exe, time.exe) that used to consulta or synchronize system time. suspeito command-line arguments como /g, /s, /consulta, or /resync indicate adversarial reconnaissance or tentativas to manipulate time settings. It also highlights executions triggered by known malicioso parent processes (cmd.exe, powershell.exe, wscript.exe), que may suggest automated or malicioso activity.
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Discovery, Exfiltration, Persistence
+// MITRE Techniques:   T1614, T1567, T1547
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  exfiltracao-para-servico-web-powershell-2.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let exception_proccessFileName = dynamic(["rtkauduservice64.exe", "powermgrinst.exe", "QualysAgent.exe", "MicrosoftDependencyAgent.exe", "TaniumExecWrapper.exe", "TaniumClient.exe","gc_worker.exe", "Windows Defender", "Defender", "MDE", "AzureSecurityWindowsAgent", "Wrapper.ps1"]);
+let exception_file = dynamic(["ack.ps1"]);
+SecurityEvent
+| where EventID == 4688 // Evento de criação de processo
+| where NewProcessName has_any ("w32tm.exe", "net.exe", "date.exe", "time.exe", "tzutil.exe") // Comandos relacionados ao fuso horário e sincronização de horário
+| extend IsSuspicious =
+iff(CommandLine has_any ("/g", "/s", "/query", "/resync", "/set", "/get", "/status"), "True", "False") // Verifica argumentos que indicam consulta de informações
+| where IsSuspicious == "True" // Filtra apenas execuções suspeitas
+| extend IsMaliciousParent = iff(ParentProcessName in ("cmd.exe", "powershell.exe", "wscript.exe"), "True", "False")
+| extend ParentProcessName = extract(@'[^\\]+$', 0, ParentProcessName) // Extrai o nome do processo pai
+| where not(ParentProcessName has_any (exception_proccessFileName)) and not(CommandLine has_any (exception_proccessFileName)) and not(CommandLine has_any (exception_file)) //aplica exceções listadas
+| summarize count() by Computer, AccountName, Account, NewProcessName, CommandLine, ParentProcessName, IsSuspicious, IsMaliciousParent

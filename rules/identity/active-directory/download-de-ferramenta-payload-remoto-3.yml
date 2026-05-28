@@ -1,0 +1,58 @@
+title: "[AD / Windows] Download de Ferramenta / Payload Remoto"
+id: dfbe7889-0e89-4d96-b3b1-599e6ffd1a37
+status: experimental
+description: |
+  Detectar persistência de Alertas/Incidentes Defender (envolvendo arquivos) <comentario removido na anonimizacao> <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2026/03/20
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.command_and_control
+  - attack.execution
+  - attack.t1105
+  - attack.t1204
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Active Directory / Windows Security
+# --------------------------------------------------------------
+kql: |
+  let DetectionHistory = DeviceEvents
+  | where ActionType contains "AntivirusDetection"
+  | extend AdditionalFields = parse_json(AdditionalFields)
+  | extend
+      Observable = tostring(AdditionalFields.ThreatName),
+      WasExecutingWhileDetected = tostring(AdditionalFields.WasExecutingWhileDetected),
+      WasRemediated = tostring(AdditionalFields.WasRemediated)
+  | extend DetectedFile = bag_pack('FilePath', strcat(FolderPath, '\\', FileName), 'MD5', MD5, 'WasExecutingWhileDetected', WasExecutingWhileDetected, 'WasRemediated', WasRemediated)
+  | summarize
+      TotalDetections = count(),
+      FirstSeen = min(TimeGenerated),
+      LastSeen = max(TimeGenerated),
+      Detections = make_set(DetectedFile)
+      by DeviceName, Observable, InitiatingProcessAccountUpn
+  | extend Detections = bag_pack('Account', InitiatingProcessAccountUpn, 'Observable', Observable, 'FirstSeen', FirstSeen, 'LastSeen', LastSeen, 'TotalDetections', TotalDetections, 'Detections', Detections)
+  | project DeviceName, Detections;
+  DeviceEvents
+  | where ActionType contains "AntivirusDetection"
+  | summarize by DeviceName
+  | join kind=inner (DetectionHistory) on DeviceName
+  | summarize TotalDetection = sum(toint(Detections.TotalDetections)), DetectionList = make_set(Detections) by DeviceName

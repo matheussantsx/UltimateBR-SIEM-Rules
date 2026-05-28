@@ -1,0 +1,27 @@
+// ============================================================
+// [Azure] Uso Suspeito de Conta Valida
+// ============================================================
+//
+// Descricao:
+// Monitora quando 3 or more unsuccessful access tentativas made with same external IPs by 3 or more different usuarios in 1 minute interval. Its was requested by client in TICKET: <TICKET_ID> Disable Reason: <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Azure Activity
+// Severidade:         Medium
+// MITRE Tactics:      InitialAccess, CredentialAccess
+// MITRE Techniques:   T1078, T1110
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-23.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+let ipwhitelist = (_GetWatchlist('<WATCHLIST_IP_WHITELIST_SPRAY_CUSTOMIZAR>') | project SearchKey);
+SigninLogs
+| where ResultType != "0"  // Filter for unsuccessful sign-in attempts
+| where IPAddress !in (ipwhitelist)
+| where UserPrincipalName contains "@"
+| summarize FailedAttempts = count(), DistinctUsers = dcount(UserPrincipalName), Users = make_set(UserPrincipalName) by IPAddress, bin(TimeGenerated, 1m), ClientAppUsed,tostring(Status),UserAgent
+| where FailedAttempts >= 3 and DistinctUsers >= 3
+| project TimeGenerated, IPAddress, DistinctUsers, FailedAttempts, Users, ClientAppUsed,Status,UserAgent

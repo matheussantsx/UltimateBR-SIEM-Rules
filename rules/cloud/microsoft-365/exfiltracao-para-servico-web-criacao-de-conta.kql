@@ -1,0 +1,74 @@
+// ============================================================
+// [Microsoft 365] Exfiltracao para Servico Web - Criacao de Conta
+// ============================================================
+//
+// Descricao:
+// Identifica an unusually high numero de document downloads from devices using a previously unseen user agent, onde numero de downloads exceeds a configurable threshold (default e 10). This helps Identifica potential suspeito activity from new or rare user agents. Revision update: <TICKET_ID> <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Microsoft 365 / Office Activity
+// Severidade:         Informational
+// MITRE Tactics:      Exfiltration
+// MITRE Techniques:   T1030, T1567, T1537
+// Recorrencia (run):  7 dia(s)
+// Janela de dados:    7 dia(s)
+// Sigma equivalente:  exfiltracao-para-servico-web-criacao-de-conta.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+// Define a threshold for the number of file downloads from a new user agent
+let threshold = 10;
+// Define the type of Office activity we are interested in (SharePoint file operations)
+let szSharePointFileOperation = "SharePointFileOperation";
+// Define the specific operation (file download) we want to track
+let szOperations = "FileDownloaded";
+// Define the time range for historical data (1 day ago to 2 days ago)
+let starttime = 7d;
+let endtime = 7d;
+// Fetch historical activity for the defined operation and SharePoint activity within the specified time range
+let historicalActivity = 
+OfficeActivity
+| where TimeGenerated between(ago(starttime)..ago(endtime))  // Limit the data to the historical time window
+| where RecordType =~ szSharePointFileOperation  // Filter by SharePoint file operation
+| where Operation in~ (szOperations)  // Look specifically for file downloads
+| where isnotempty(UserAgent)  // Only consider events with a UserAgent present
+| summarize historicalCount = count() by UserAgent, RecordType, Operation;  // Count occurrences of this activity by UserAgent
+// Fetch recent activity (in the last 24 hours) for the same operation
+let recentActivity = 
+OfficeActivity
+| where RecordType =~ szSharePointFileOperation  // Filter by SharePoint file operation
+| where Operation in~ (szOperations)  // Look specifically for file downloads
+| where TimeGenerated > ago(endtime)  // Limit data to the recent time window
+| where isnotempty(UserAgent)  // Only consider events with a UserAgent present
+| summarize min(Start_Time), max(Start_Time), recentCount = count() by UserAgent, RecordType, Operation;  // Summarize min and max times of the events, count by UserAgent
+// Identify user agents that appear in recent activity but not in historical activity (new user agents)
+let RareUserAgent = 
+recentActivity 
+| join kind = leftanti (historicalActivity) on UserAgent  // Left anti-join: find UserAgents in recentActivity that don't exist in historicalActivity
+| order by recentCount desc, UserAgent  // Order by the number of downloads (recentCount) and UserAgent
+// Filter for user agents with more than the defined threshold of downloads (default threshold is 10)
+| where recentCount > threshold;
+// Continue processing Office activity for recent events
+OfficeActivity 
+| where TimeGenerated > ago(endtime)  // Limit to recent activity (last 24 hours)
+| where RecordType =~ szSharePointFileOperation  // Filter by SharePoint file operation
+| where Site_Url contains "https://<SHAREPOINT_INTERNO>"  // (Placeholder for filtering by specific site URL if needed)
+| where Operation in~ (szOperations)  // Look specifically for file downloads
+| where isnotempty(UserAgent)  // Only consider events with a UserAgent present
+// Join the activity with the rare user agents identified earlier
+| join kind= inner (RareUserAgent) on UserAgent, RecordType, Operation    
+// Ensure the events fall within the time window of the rare user agent's activities
+| where Start_Time between(min_Start_Time .. max_Start_Time)
+// Summarize relevant details for these events
+| summarize StartTimeUtc = min(min_Start_Time), EndTimeUtc = max(max_Start_Time) 
+by RecordType, Operation, UserAgent, UserType, UserId, ClientIP, OfficeWorkload, Site_Url, OfficeObjectId, UserAgentSeenCount = recentCount, SourceFileExtension, SourceFileName
+// Extend with additional fields for use in Sentinel (custom entities)
+| extend timestamp = StartTimeUtc, AccountCustomEntity = UserId, IPCustomEntity = ClientIP, URLCustomEntity = Site_Url
+// Sort the results by number of downloads, user agent, operation, and user ID
+| order by UserAgentSeenCount desc, UserAgent asc, Operation asc, UserId asc
+// Summarize to group results by account, IP, URL, operation, and user agent, and create a set of downloaded files
+| summarize files = make_set(SourceFileName), count() by AccountCustomEntity, IPCustomEntity, URLCustomEntity, Operation, UserAgent, StartTimeUtc, EndTimeUtc 
+// Final filter to ensure only results with download counts exceeding the threshold are shown
+| where count_ >= threshold
+| where AccountCustomEntity has_any ("<DOMINIO_INTERNO>","app@sharepoint"); // Consirer only these domains, external users are used in U118-C

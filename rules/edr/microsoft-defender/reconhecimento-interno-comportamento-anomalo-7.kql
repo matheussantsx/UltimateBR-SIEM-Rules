@@ -1,0 +1,26 @@
+// ============================================================
+// [Defender Endpoint] Reconhecimento Interno - Comportamento Anomalo
+// ============================================================
+//
+// Descricao:
+// This consulta aims to Detecta tentativas to discover browser information through DNS consulta made by popular browsers (como Chrome, Firefox, Edge and Internet Explorer). T1217 technique involves using DNS to collect information about browser, como versions and configuration characteristics, often by searching sites como google.com, bing.com, and other search servers. consulta focuses on identifying DnsQuery events originating from these browsers, trying to map whether there has been suspeito activity related to technique behavior. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Defender for Endpoint
+// Severidade:         Medium
+// MITRE Tactics:      Discovery
+// MITRE Techniques:   T1217
+// Recorrencia (run):  1 hora(s)
+// Janela de dados:    1 hora(s)
+// Sigma equivalente:  reconhecimento-interno-comportamento-anomalo-7.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+DeviceNetworkEvents
+| where ActionType == "DnsQuery"
+| where InitiatingProcessFileName in ('chrome.exe', 'firefox.exe', 'iexplore.exe', 'msedge.exe')  // Adapte os navegadores conforme necessário
+| where RemoteUrl has_any ('google.com', 'yahoo.com', 'bing.com') // Sites usados frequentemente por navegadores para obter informações
+| project TimeGenerated, DeviceName, InitiatingProcessFileName,InitiatingProcessAccountName,InitiatingProcessCommandLine, RemoteUrl, ActionType, ReportId
+| extend AlertSeverity = case(RemoteUrl has "google.com", "Medium", RemoteUrl has "bing.com", "Low", "High")  // Defina severidade conforme os domínios encontrados
+| order by TimeGenerated desc

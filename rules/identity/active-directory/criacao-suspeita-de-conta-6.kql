@@ -1,0 +1,29 @@
+// ============================================================
+// [AD / Windows] Criacao Suspeita de Conta
+// ============================================================
+//
+// Descricao:
+// This use case leverages identity directory evento logs to Monitora quando new device contas created. consulta filters for events onde ActionType e "Device conta Created", indicating that a new machine conta has been provisioned. It captures key metadata como time de evento, application involved, name de created device, provisioning device, and conta-related details (UPN, display name, and domain). Playbook Link: <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Active Directory / Windows Security
+// Severidade:         Informational
+// MITRE Tactics:      Persistence
+// MITRE Techniques:   T1136
+// Recorrencia (run):  8 hora(s)
+// Janela de dados:    8 hora(s)
+// Sigma equivalente:  criacao-suspeita-de-conta-6.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+IdentityDirectoryEvents
+| where ActionType == "Device Account Created"
+| where AccountUpn != "<USUARIO@DOMINIO>"
+| project-rename DeviceCreated = TargetDeviceName, DeviceProvisioner = DestinationDeviceName
+| extend LocalTime = format_datetime(TimeGenerated - 3h, 'M/d/yyyy, h:mm:ss.fff tt')
+| project LocalTime, ActionType, Application, DeviceCreated, AccountUpn, AccountDisplayName, AccountDomain, DeviceProvisioner
+| summarize 
+    Devices = make_list(pack("Device", DeviceCreated, "Time", LocalTime)),
+    DeviceCount = count()
+    by AccountUpn, AccountDisplayName, AccountDomain, DeviceProvisioner

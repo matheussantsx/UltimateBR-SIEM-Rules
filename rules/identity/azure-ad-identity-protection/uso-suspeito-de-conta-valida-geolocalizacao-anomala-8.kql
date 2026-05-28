@@ -1,0 +1,60 @@
+// ============================================================
+// [Entra Identity Protection] Uso Suspeito de Conta Valida - Geolocalizacao Anomala
+// ============================================================
+//
+// Descricao:
+// Detecta high-severity alerts related to "Unfamiliar sign-in properties." These alerts triggered when a user tentativas to sign in from an IPs address, location, or device that has nao foram associados com their typical login behavior. tal activity might indicate conta compromise, credential theft, or unauthorized access tentativas. This Use Case parses critical information from alert entities, including sign-in IPs address, geographical location (country and city), user agent details, Azure AD User ID, and user conta. It also retrieves and processes extended properties like detailed risk descriptions and supporting information to enrich alert context. <comentario removido na anonimizacao>
+//
+// Provider:           Microsoft - Entra ID Identity Protection
+// Severidade:         High
+// MITRE Tactics:      InitialAccess, Discovery
+// MITRE Techniques:   T1078, T1087
+// Recorrencia (run):  15 minuto(s)
+// Janela de dados:    15 minuto(s)
+// Sigma equivalente:  uso-suspeito-de-conta-valida-geolocalizacao-anomala-8.yml
+//
+// Observacao: query anonimizada - revise nomes de watchlists, dominios
+// internos e hostnames marcados com <PLACEHOLDER> antes de produtizar.
+// ============================================================
+
+SecurityAlert
+| where AlertSeverity == "High" // Focus on high-severity alerts
+| where AlertName == "Unfamiliar sign-in properties" // Target specific alert type
+// Parse relevant details from Entities JSON
+| extend 
+    SignInIP = extract(@'"Address":"([^"]*)"', 1, Entities), // Extract IP address
+    Country = extract(@'"CountryCode":"([^"]*)"', 1, Entities), // Extract country code
+    SignInCity = extract(@'"City":"([^"]*)"', 1, Entities), // Extract city
+    RequestId = extract(@'"RequestId":"([^"]*)"', 1, Entities), // Extract request ID
+    UserAgent = extract(@'"UserAgent":"([^"]*)"', 1, Entities), // Extract user agent
+    AadUserId = extract(@'"AadUserId":"([^"]*)"', 1, Entities) // Extract Azure AD User ID
+// Parse ExtendedProperties for additional fields
+| extend 
+    RiskDetail = tostring(parse_json(ExtendedProperties).Comments), // Parse risk detail comments
+    DetailDescription = tostring(parse_json(ExtendedProperties).["Detail Description"]) // Parse detailed description
+// Clean extracted values to remove unwanted characters
+| extend 
+    SignInIP = replace(@"[""[\]]", "", tostring(SignInIP)),
+    Country = replace(@"[""[\]]", "", tostring(Country)),
+    SignInCity = replace(@"[""[\]]", "", tostring(SignInCity)),
+    RequestId = replace(@"[""[\]]", "", tostring(RequestId)),
+    UserAgent = replace(@"[""[\]]", "", tostring(UserAgent)),
+    AadUserId = replace(@"[""[\]]", "", tostring(AadUserId))
+// Summarize or group the extracted fields
+| summarize
+    CountryCode = make_set(Country), // Aggregate unique country codes
+    SignInCities = make_set(SignInCity), // Aggregate unique cities
+    IPAddresses = make_set(SignInIP), // Aggregate unique IP addresses
+    RequestIds = make_set(RequestId), // Aggregate unique request IDs
+    UserAgents = make_set(UserAgent), // Aggregate unique user agents
+    AadUserIds = make_set(AadUserId), // Aggregate unique Azure AD User IDs
+    RiskDetails = make_set(RiskDetail), // Aggregate unique risk details
+    DetailDescriptions = make_set(DetailDescription), // Aggregate unique detailed descriptions
+    AlertCount = count() // Count occurrences
+by bin(TimeGenerated, 1h), AlertName, AlertSeverity, Description, AlertType, ExtendedProperties // Group by 1-hour bins for temporal analysis
+// Project relevant fields for visualization or export
+| project 
+    TimeGenerated, AlertName, AlertSeverity, AlertCount,
+    Description, AlertType, CountryCode, SignInCities, IPAddresses,
+    RequestIds, UserAgents, AadUserIds, RiskDetails, DetailDescriptions, ExtendedProperties
+| order by TimeGenerated desc // Show the most recent alerts first

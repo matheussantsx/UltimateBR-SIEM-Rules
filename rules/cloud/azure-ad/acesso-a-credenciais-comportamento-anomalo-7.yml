@@ -1,0 +1,61 @@
+title: "[Entra ID] Acesso a Credenciais - Comportamento Anomalo"
+id: 197b92cc-d652-4915-8c29-e98460c7727b
+status: experimental
+description: |
+  This Alerta quando a user or application modifies federation settings on domain or Update domain authentication from Managed to Federated. For example, this alert disparar when a new Active Directory Federated Service (ADFS) TrustedRealm object, como a signing certificate, e added to domain. Modification to domain federation settings should rare. Confirm added or modified target domain/URL e legitimate administrator behavior. To understand why an authorized user may update settings for a federated domain in Office 365, Azure, or Intune, see: https://docs.microsoft.com/office365/troubleshoot/active-directory/update-federated-domain-office-365. For details on security realms that accept security tokens, see ADFS Proxy Protocol (MS-ADFSPP) specification: https://docs.microsoft.com/openspecs/windows_protocols/ms-adfspp/e7b9ea73-1980-4318-96a6-da559486664b. For further information on AuditLogs please see https://docs.microsoft.com/azure/active-directory/reports-Monitora/reference-audit-activities.
+author: UltimateBR-SIEM-Rules
+date: 2022/12/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.credential_access
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Entra ID (Azure AD)
+# --------------------------------------------------------------
+kql: |
+  (union isfuzzy=true
+  (
+  AuditLogs
+  | where OperationName =~ "Set federation settings on domain"
+  //| where Result =~ "success"   // commenting out, as it may be interesting to capture failed attempts
+  | mv-expand TargetResources
+  | extend modifiedProperties = parse_json(TargetResources).modifiedProperties
+  | mv-expand modifiedProperties
+  | extend targetDisplayName = tostring(parse_json(modifiedProperties).displayName)
+  | mv-expand AdditionalDetails
+  ),
+  (
+  AuditLogs
+  | where OperationName =~ "Set domain authentication"
+  //| where Result =~ "success"   // commenting out, as it may be interesting to capture failed attempts
+  | mv-expand TargetResources
+  | extend modifiedProperties = parse_json(TargetResources).modifiedProperties
+  | mv-expand modifiedProperties
+  | extend targetDisplayName = tostring(parse_json(modifiedProperties).displayName), NewDomainValue=tostring(parse_json(modifiedProperties).newValue)
+  | where NewDomainValue has "Federated"
+  )
+  )
+  | extend UserAgent = iff(AdditionalDetails.key == "User-Agent",tostring(AdditionalDetails.value),"")
+  | extend InitiatingUserOrApp = iff(isnotempty(InitiatedBy.user.userPrincipalName),tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend InitiatingIpAddress = iff(isnotempty(InitiatedBy.user.ipAddress), tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  | project-reorder TimeGenerated, OperationName, InitiatingUserOrApp, AADOperationType, targetDisplayName, Result, InitiatingIpAddress, UserAgent, CorrelationId, TenantId, AADTenantId
+  | extend timestamp = TimeGenerated, AccountCustomEntity = InitiatingUserOrApp, IPCustomEntity = InitiatingIpAddress

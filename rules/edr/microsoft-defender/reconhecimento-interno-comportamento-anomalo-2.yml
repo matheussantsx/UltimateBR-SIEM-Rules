@@ -1,0 +1,61 @@
+title: "[Defender Endpoint] Reconhecimento Interno - Comportamento Anomalo"
+id: 2b2cd40c-fd78-44ef-87b0-d769d5fb13aa
+status: experimental
+description: |
+  Identifica when someone tries to use "net user" command to map contas. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1087
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let watchlistUsers = dynamic(["Kmbarros","Adm-ruribeiro","Selima","Ruribeiro","Fsepulvida","Ctfoliveira","Tmelneciuc","lbmoraes","adfesilv"]); // Users allowed to run the command up to 2 times.
+  let monitoredEvents = 
+  DeviceProcessEvents
+  | where TimeGenerated >= ago(1h)
+  | where FileName == 'net.exe' 
+    and AccountName != "" 
+    and ProcessCommandLine !contains '\\'  
+    and ProcessCommandLine !contains '/add' 
+  | where ProcessCommandLine contains ' user ' or ProcessCommandLine contains ' group '
+  | where ProcessCommandLine contains ' /do' or ProcessCommandLine contains ' /domain'
+  | extend Target = extract("(?i)[user|group] (\"*[a-zA-Z0-9-_ ]+\"*)", 1, ProcessCommandLine)
+  | where isnotempty(Target);
+  // Users from the watchlist who executed the command more than 2 times
+  let excessiveWatchlistExecutions = monitoredEvents
+  | where AccountName has_any (watchlistUsers)
+  | summarize ExcedidoPermitidos2x = count() by bin(TimeGenerated, 5m), AccountName, Target, DeviceName, ProcessCommandLine
+  | where ExcedidoPermitidos2x > 2;
+  // Users not on the watchlist who executed the command more than once
+  let excessiveOtherUsersExecutions = monitoredEvents
+  | where not(AccountName has_any (watchlistUsers))
+  | summarize ExcedidoPermitidos1x = count() by bin(TimeGenerated, 5m), AccountName, Target, DeviceName, ProcessCommandLine
+  | where ExcedidoPermitidos1x > 1;
+  // Combine both conditions
+  excessiveWatchlistExecutions
+  | union excessiveOtherUsersExecutions
+  | sort by TimeGenerated asc

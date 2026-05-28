@@ -1,0 +1,53 @@
+title: "[Defender Endpoint] Persistencia - Comportamento Anomalo"
+id: 049c5334-f339-47a5-a07d-050a093afa58
+status: experimental
+description: |
+  Monitora use de trap commands in shell scripts and interactive environments, commonly associados com signal handling and process control. It focuses on detecting suspeito usage patterns de shell commands (e.g., bash, sh, zsh) that leverage traps for signals like SIGINT and EXIT. malicioso actors may use these techniques to hide processes, persist in system, or bypass security controls. This rule helps Identifica potential tentativas to manipulate signal handling or control script execution flow for nefarious purposes. <comentario removido na anonimizacao> Revision Update: <TICKET_ID>
+author: UltimateBR-SIEM-Rules
+date: 2025/08/06
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t0873
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: low
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Low
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let ExceptionCommandLine = _GetWatchlist('<WATCHLIST_PROCESSCOMMANDLINE_U733_CUSTOMIZAR>') | project SearchKey;
+  DeviceProcessEvents
+  | where FileName in ("bash", "sh", "dash", "zsh", "ksh") // Filtra shells comuns
+  | where ProcessCommandLine has_any ("trap", "nohup", "SIGINT", "EXIT") // Verifica comandos relacionados a "trap"
+  | extend TrapDetected = extract("trap\\s+[\"']?([^\"']+)[\"']?", 1, ProcessCommandLine) // Extrai o comando associado ao trap
+  | where isnotempty(TrapDetected) // Apenas eventos com comando "trap"
+  | where not(ProcessCommandLine has_any (ExceptionCommandLine))
+  | extend SuspiciousSignal = extract("trap\\s+[\"']?.+?[\"']?\\s+([A-Z]+)", 1, ProcessCommandLine) // Extrai os sinais registrados
+  | where SuspiciousSignal in ("SIGINT", "EXIT") // Foco em sinais críticos
+  | summarize
+      EventCount = count(),
+      StartTime = min(TimeGenerated),
+      EndTime = max(TimeGenerated),
+      Devices = make_set(DeviceName),
+      Users = make_set(InitiatingProcessAccountName)
+      by ProcessCommandLine, FileName, TrapDetected, SuspiciousSignal
+  | order by EventCount desc
+  | project-reorder StartTime, EndTime, FileName, Devices, Users, TrapDetected, EventCount, ProcessCommandLine

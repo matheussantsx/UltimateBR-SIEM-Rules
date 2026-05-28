@@ -1,0 +1,55 @@
+title: "[Azure] Uso Suspeito de Conta Valida"
+id: 952d2088-6709-4a4c-a950-6653a31de743
+status: experimental
+description: |
+  Detecta a user consent to an OAuth application being blocked due to it being too risky. These events should investigated to understand why user attempted to consent to applicaiton and what other applicaitons they may have consented to. Creation date:<TICKET_ID> <comentario removido na anonimizacao> https://docs.microsoft.com/azure/active-directory/fundamentals/security-operations-applications#end-user-stopped-due-to-risk-based-consent
+author: UltimateBR-SIEM-Rules
+date: 2024/09/30
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1078
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 dia(s)
+# Janela de dados (queryPeriod / lookup): 1 dia(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  AuditLogs
+    | where OperationName has "Consent to application"
+    | where Result =~ "failure"
+    | extend InitiatingUserPrincipalName = tostring(InitiatedBy.user.userPrincipalName)
+    | extend InitiatingAadUserId = tostring(InitiatedBy.user.id)
+    | extend InitiatingIPAddress = tostring(InitiatedBy.user.ipAddress)
+    | extend userAgent = iif(AdditionalDetails[0].key == "User-Agent", tostring(AdditionalDetails[0].value), tostring(AdditionalDetails[1].value))
+    | where isnotempty(TargetResources)
+    | extend TargetAppName = tostring(TargetResources[0].displayName)
+    | extend TargetAppId = tostring(TargetResources[0].id)
+    | mv-expand TargetResources[0].modifiedProperties
+    | extend TargetResources_0_modifiedProperties = columnifexists("TargetResources_0_modifiedProperties", '')
+    | where isnotempty(TargetResources_0_modifiedProperties)
+    | where TargetResources_0_modifiedProperties.displayName =~ "MethodExecutionResult."
+    | extend TargetPropertyDisplayName = tostring(TargetResources_0_modifiedProperties.displayName)
+    | extend FailureReason = tostring(parse_json(tostring(TargetResources_0_modifiedProperties.newValue)))
+    | where FailureReason contains "Risky"
+    | extend InitiatingAccountName = tostring(split(InitiatingUserPrincipalName, "@")[0]), InitiatingAccountUPNSuffix = tostring(split(InitiatingUserPrincipalName, "@")[1])
+    | project-reorder TimeGenerated, OperationName, Result, TargetAppName, TargetAppId, FailureReason, InitiatingUserPrincipalName, InitiatingAadUserId, InitiatingIPAddress, userAgent

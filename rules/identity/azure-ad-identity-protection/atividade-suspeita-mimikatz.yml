@@ -1,0 +1,109 @@
+title: "[Entra Identity Protection] Atividade Suspeita - Mimikatz"
+id: a051229e-1ce3-4781-b614-8177845b4cb3
+status: experimental
+description: |
+  Suspected identity theft (pass--ticket) -Lateral Movement consists de techniques that adversaries use to enter and control remote systems on a network. Following through on their primary objective often requires exploring network to find their target and subsequently gaining access to it. Reaching their objective often involves pivoting through multiple systems and contas to gain. Adversaries might instalacao their own remote access tools to accomplish Lateral Movement or use legitimate credentials with native network and operating system tools, que may stealthier. Microsoft Defender for Identity can cover different passing attacks (pass ticket, pass hash, etc.) or other exploitations contra domain controller, like PrintNightmare or remote code execution.
+author: UltimateBR-SIEM-Rules
+date: 2025/12/10
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.lateral_movement
+  - attack.t1550
+logsource:
+  product: azure
+  service: identity-protection
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 2 hora(s)
+# Janela de dados (queryPeriod / lookup): 2 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Entra ID Identity Protection
+# --------------------------------------------------------------
+kql: |
+  // --- Funções de Ajuda ---
+  // Função para extrair o Hostname Curto (ex: DC01 de DC01.contoso.com)
+  let extract_short_host = (fqdn: string) {
+      extract(@'(.*?)\x2E', 1, fqdn)
+  };
+  // --- Tabela 1: Contexto de Login (Simplificada para JOIN) ---
+  let Search1_Logon = IdentityLogonEvents
+  | extend HostnameShort = extract_short_host(DeviceName)
+  | project TimeGenerated_Logon = TimeGenerated, HostnameShort, AccountDisplayName, AccountName, AccountUpn, ActionType, Application, LogonType, Protocol, FailureReason;
+  // --- Tabela 2: Contexto de Rede (IPs do Host de Destino) ---
+  let Search2_Network = DeviceNetworkInfo
+  | extend HostnameShort = extract_short_host(DeviceName)
+  | extend listIP = extract_all(@'"IPAddress":"(.*?)"', tostring(IPAddresses))
+  | project HostnameShort, MacAddress, NetworkAdapterType, listIP;
+  // --- Tabela 3: Eventos de Processo (Para Hunting no Host de Origem) ---
+  let Search3_Process = DeviceEvents
+  | where ActionType == "ProcessCreation" // Foca na criação de processos
+  | extend HostnameShort = extract_short_host(DeviceName)
+  | project HostnameShort, InitiatingProcessCommandLine, InitiatingProcessFolderPath, InitiatingProcessParentFileName, TimeGenerated_Process = TimeGenerated;
+  // --- Etapa Principal: Filtrar Alerta e Extrair Entidades ---
+  SecurityAlert
+  | where Status == "New"
+  | where AlertName contains "Suspected identity theft (pass-the-ticket)"
+  | extend TargetAccountName = extract(@'"Name":"(.*?)"', 1, Entities) // Corrigida sintaxe de extração
+  | extend DomainController = extract_all(@'"HostName":"(.*?)"', Entities)
+  | mv-expand DomainController
+  | extend DomainController = tostring(DomainController) | extend DomainController = tolower(DomainController)
+  | extend KerberosSourceHost = extract(@'from (.*?)\s', 1, Description)
+  | extend KerberosUsedItOnHost = extract(@'on (.*?)\s', 1, Description)
+  | extend KerberosAccessDestinationHost = extract(@'access (.*?)\s', 1, Description)
+  | extend KerberosSourceHostShort = extract_short_host(tostring(KerberosSourceHost))
+  | extend KerberosUsedItOnHostShort = extract_short_host(tostring(KerberosUsedItOnHost))
+  | extend KerberosAccessDestinationHostShort = extract_short_host(tostring(KerberosAccessDestinationHost))
+  //| where tolower(DomainController) !in (KerberosSourceHost, KerberosUsedItOnHost, KerberosAccessDestinationHost)
+  // --- JOIN 1: Contexto de Login (Host onde o tíquete foi usado) ---
+  | join kind=leftouter Search1_Logon
+      on $left.KerberosUsedItOnHostShort == $right.HostnameShort 
+      and $left.TargetAccountName == $right.AccountName // JOIN pelo AccountName é mais seguro que DisplayName
+  | where TimeGenerated_Logon between (StartTime..EndTime) // Restrição Temporal CRÍTICA
+  | project-away HostnameShort, AccountDisplayName
+  // --- JOIN 2: Contexto de Rede (Host de Destino) ---
+  | join kind=leftouter Search2_Network
+      on $left.KerberosAccessDestinationHostShort == $right.HostnameShort
+  // --- JOIN 3: Eventos de Processo (Hunting no Host de Origem) ---
+  | join kind=leftouter Search3_Process
+      on $left.KerberosSourceHostShort == $right.HostnameShort
+  | where TimeGenerated_Process between (StartTime..EndTime) // Restrição Temporal CRÍTICA
+  // Filtrar processos que podem ter roubado tíquetes (ex: Mimikatz, lsass access, etc.)
+  | where InitiatingProcessCommandLine has_any("mimikatz", "lsass") or InitiatingProcessCommandLine contains "base64"
+  | project-away HostnameShort
+  // --- Agregação Final e Limpeza ---
+  | summarize 
+      ListDestinationIP = make_set(listIP), 
+      ListSourceProcessPath = make_set(InitiatingProcessFolderPath),
+      ListSourceProcessCmd = make_set(InitiatingProcessCommandLine),
+      ListSourceProcessParent = make_set(InitiatingProcessParentFileName)
+      by
+      TimeGenerated,
+      ProviderName, DisplayName, Description, TargetAccountName,
+      DomainController, KerberosSourceHost, KerberosUsedItOnHost, KerberosAccessDestinationHost,
+      ActionType, Application, LogonType, Protocol, NetworkAdapterType,
+      MacAddress
+  | project-reorder
+      TimeGenerated,
+      DisplayName,
+      Description,
+      TargetAccountName,
+      KerberosSourceHost,
+      KerberosUsedItOnHost,
+      KerberosAccessDestinationHost,
+      ListDestinationIP,
+      ListSourceProcessPath,
+      ListSourceProcessCmd,
+      ListSourceProcessParent

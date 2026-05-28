@@ -1,0 +1,43 @@
+title: "[Defender Endpoint] Persistencia - Comportamento Anomalo"
+id: 8ea68d7c-c680-42da-8e83-507f455c58f9
+status: experimental
+description: |
+  Identifica activities related to "SSHD.EXE" and "SFTP.EXE" happening in environment. Revision update: <TICKET_ID> <TICKET_ID> <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2024/10/28
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.persistence
+  - attack.t1554
+logsource:
+  product: windows
+  service: defender-endpoint
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'windows'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: high
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: High
+# Vendor: Microsoft | Produto: Defender for Endpoint
+# --------------------------------------------------------------
+kql: |
+  let Listauser = dynamic([]); // Lista de usuários permitidos (Se o cliente informar que o usuário pode usar aplicação incluir o mesmo na lista ex: dynamic(["Renato","Gabriel","Coutinho"]).
+  DeviceFileEvents
+  | where TimeGenerated >= ago(1h)
+  | where FileName == 'sshd.exe' or FileName == 'sftp.exe'
+  | where ActionType != "FileDeleted"
+  | where not(InitiatingProcessAccountName has_any (Listauser))
+  | where not(FolderPath has_any ("C:\\Windows","$Windows"))
+  | project TimeGenerated, ActionType,AdditionalFields,DeviceName,FileName,FolderPath,InitiatingProcessAccountDomain,InitiatingProcessAccountName,InitiatingProcessCommandLine,MachineGroup

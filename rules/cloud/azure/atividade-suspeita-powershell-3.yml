@@ -1,0 +1,51 @@
+title: "[Azure] Atividade Suspeita - PowerShell"
+id: a23ce4a1-ba48-4bdf-8908-c592fd8469cf
+status: experimental
+description: |
+  consulta Detecta tentativas to discover services on cloud providers como AWS, Azure, Google Cloud, DigitalOcean and Oracle Cloud. Adversaries use this technique to Identifica active services in compromised contas or as part de infrastructure reconnaissance. This Detecta focuses on DNS consulta or HTTP requests to known cloud provider domains and analyzes suspeito commands como curl, wget or PowerShell commands (Invoke-WebRequest, Get-Command). <comentario removido na anonimizacao>
+author: UltimateBR-SIEM-Rules
+date: 2025/03/11
+references:
+  - https://attack.mitre.org/
+tags:
+  - attack.discovery
+  - attack.t1526
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    # Detalhe abstrato: a logica completa esta no campo `kql` abaixo (especifico do Microsoft Sentinel).
+    # Para outros SIEMs, refatore conforme a fonte de log equivalente.
+    EventSource: 'azure'
+  condition: selection
+fields:
+  - TimeGenerated
+falsepositives:
+  - Atividades administrativas legitimas devem ser validadas e tunadas conforme o ambiente.
+level: medium
+# --------------------------------------------------------------
+# Metadados operacionais (Microsoft Sentinel)
+# --------------------------------------------------------------
+# Recorrencia sugerida (queryFrequency): 1 hora(s)
+# Janela de dados (queryPeriod / lookup): 1 hora(s)
+# Severidade original: Medium
+# Vendor: Microsoft | Produto: Azure Activity
+# --------------------------------------------------------------
+kql: |
+  // Detecção avançada de Cloud Service Discovery
+  DeviceNetworkEvents
+  | where ActionType in ("DnsQuery", "HttpRequest", "HttpResponse")
+  | where RemoteUrl matches regex @".*\.amazonaws\.com|.*\.azure\.com|.*\.cloud\.google\.com|.*\.digitalocean\.com|.*\.oraclecloud\.com"
+  | extend CloudProvider = case(
+      RemoteUrl contains ".amazonaws.com", "AWS",
+      RemoteUrl contains ".azure.com", "Azure",
+      RemoteUrl contains ".cloud.google.com", "Google Cloud",
+      RemoteUrl contains ".digitalocean.com", "DigitalOcean",
+      RemoteUrl contains ".oraclecloud.com", "Oracle Cloud",
+      "Unknown"
+  )
+  | extend IsSuspicious = iff(InitiatingProcessCommandLine has_any ("curl", "wget", "Invoke-WebRequest", "Get-Command"), true, false)
+  | where IsSuspicious
+  | project TimeGenerated, DeviceName, RemoteUrl, CloudProvider, InitiatingProcessCommandLine, InitiatingProcessAccountName
+  | order by TimeGenerated desc
