@@ -1,10 +1,14 @@
-# Catalogo de Regras
+# Catalogo de Regras Sigma
 
-356 regras anonimizadas extraidas de um workspace Microsoft Sentinel em producao,
-organizadas por provider. Cada regra esta disponivel em **dois formatos**:
+356 regras **Sigma** anonimizadas extraidas de um workspace Microsoft Sentinel em
+producao, organizadas por provider.
 
-- **`<slug>.yml`** - regra Sigma com metadados (titulo, descricao, MITRE ATT&CK, severidade, logsource e a query KQL embedada em campo `kql`).
-- **`<slug>.kql`** - query KQL pronta para o Microsoft Sentinel com cabecalho de comentarios contendo titulo, descricao, severidade, TTPs, recorrencia sugerida e janela de lookup.
+Cada `<slug>.yml` inclui metadados (titulo, descricao, MITRE ATT&CK, severidade,
+logsource) e a query KQL embedada no campo customizado `kql:` (para uso direto
+no Sentinel).
+
+> As versoes `.kql` standalone (com cabecalho de comentarios separado) ficam no
+> repositorio companheiro [**KQLqueries**](https://github.com/matheussantsx/KQLqueries).
 
 ## Distribuicao por provider
 
