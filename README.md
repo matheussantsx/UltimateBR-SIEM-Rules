@@ -10,7 +10,7 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
 
 **Total atual: 356 casos de uso** distribuídos em 20 providers/produtos diferentes.
-Queries KQL standalone (com cabeçalho de comentários) ficam no repositório companheiro [**KQLqueries**](https://github.com/matheussantsx/KQLqueries).
+
 
 ---
 
